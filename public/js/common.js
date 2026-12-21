@@ -51,6 +51,9 @@
       throw Object.assign(new Error(data.message || 'Error'), { status: STATUS[data.error] || 400, code: data.error });
     }
     if (res.ok) return data;
+    if (data && data.code === 'PGRST202') {
+      throw Object.assign(new Error('The ServTek database needs an update: a manager must run supabase/schema.sql in the Supabase SQL Editor.'), { status: 500, code: 'OUTDATED' });
+    }
     const code = data && data.hint;
     const err = Object.assign(new Error((data && data.message) || `Error ${res.status}`), {
       status: STATUS[code] || res.status, code, network: res.status >= 500 || res.status === 0,
@@ -89,10 +92,16 @@
     const slot = document.querySelector('.dash-slot');
     if (!slot) return;
     const onManager = me.role === 'manager';
-    slot.innerHTML = ((me.dashboards || []).length > 1
-      ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '')
-      + `<button type="button" class="pin-btn">settings</button>`;
-    slot.querySelector('.pin-btn').onclick = () => (onManager && window.ServTekShowTab ? window.ServTekShowTab('settings') : ServTek.openSettings(me));
+    slot.innerHTML = (me.dashboards || []).length > 1
+      ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '';
+    // Tapping your name opens settings (my pin, log out, dashboards; staff for managers).
+    const who = document.getElementById('who');
+    if (who) {
+      who.classList.add('who-btn'); who.setAttribute('role', 'button'); who.tabIndex = 0;
+      who.title = 'settings';
+      const open = () => (onManager && window.ServTekShowTab ? window.ServTekShowTab('settings') : ServTek.openSettings(me));
+      who.onclick = open; who.onkeydown = e => { if (e.key === 'Enter') open(); };
+    }
     const d = slot.querySelector('.dash-btn'); if (d) d.onclick = () => ServTek.openDashboardPicker(me, false);
   }
   // Settings (floor screens): my pin, log out; managers also get staff and every dashboard.

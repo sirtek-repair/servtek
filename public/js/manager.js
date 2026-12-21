@@ -186,9 +186,29 @@
   // ---------- staff: logins, PINs and which dashboards each person can open ----------
   let myId = null;
   const DASHES = ['busser', 'runner', 'host', 'bartender', 'manager'];
-  const toggles = (d, self) => `<div class="toggles">${DASHES.map(x => `<label class="toggle"><input type="checkbox" name="dash" value="${x}"
-      ${d.includes(x) ? 'checked' : ''} ${self && x === 'manager' ? 'disabled' : ''}><span>${ServTek.DASH_LABEL[x]}</span></label>`).join('')}</div>`;
-  const picked = el => [...el.querySelectorAll('input[name=dash]')].filter(i => i.checked).map(i => i.value);
+  // Manager access includes every dashboard: when it is on, the others show on and locked.
+  const toggles = (d, self) => {
+    const mgr = d.includes('manager');
+    return `<div class="toggles">${DASHES.map(x => {
+      const on = mgr || d.includes(x), locked = (x === 'manager' && self) || (x !== 'manager' && mgr);
+      return `<label class="toggle"><input type="checkbox" name="dash" value="${x}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''}><span>${ServTek.DASH_LABEL[x]}</span></label>`;
+    }).join('')}</div><div class="toggle-note ${mgr ? '' : 'hidden'}">all dashboards included with manager${self ? ' · you can’t remove your own manager access' : ''}</div>`;
+  };
+  const picked = el => {
+    const d = [...el.querySelectorAll('input[name=dash]')].filter(i => i.checked).map(i => i.value);
+    return d.includes('manager') ? DASHES.slice() : d;
+  };
+  // Flipping manager on/off locks or unlocks the other toggles right away.
+  document.addEventListener('change', e => {
+    const i = e.target.closest('input[name=dash][value=manager]'); if (!i) return;
+    const box = i.closest('.toggles');
+    box.querySelectorAll('input[name=dash]').forEach(x => {
+      if (x.value === 'manager') return;
+      if (i.checked) { x.dataset.was = x.checked ? '1' : ''; x.checked = true; x.disabled = true; }
+      else { x.checked = x.dataset.was === '1'; x.disabled = false; }
+    });
+    box.nextElementSibling?.classList.toggle('hidden', !i.checked);
+  });
   function renderStaff(list) {
     $('staff').innerHTML = `
       <form class="staff-form" id="staff-new" autocomplete="off">
