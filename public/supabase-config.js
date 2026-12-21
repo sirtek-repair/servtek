@@ -2,5 +2,5 @@
 // The anon (public) key is safe to put here. NEVER put the service_role key in this file.
 window.SERVTEK_SUPABASE = {
   url: 'https://YOUR-PROJECT.supabase.co',
-  anonKey: 'YOUR-ANON-KEY',
+  anonKey: 'sb_publishable_bf7VrCtqORXmjO0wMVSkFw_m9IOvxDF',
 };

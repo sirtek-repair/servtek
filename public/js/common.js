@@ -35,7 +35,10 @@
     try {
       res = await fetch(`${SB.url.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, {
         method: 'POST', signal: ctrl.signal, cache: 'no-store',
-        headers: { apikey: SB.anonKey, Authorization: `Bearer ${SB.anonKey}`, 'Content-Type': 'application/json' },
+        // New sb_publishable_ keys go in the apikey header only; older anon JWT keys also as a Bearer token.
+        headers: /^sb_/.test(SB.anonKey)
+          ? { apikey: SB.anonKey, 'Content-Type': 'application/json' }
+          : { apikey: SB.anonKey, Authorization: `Bearer ${SB.anonKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(auth ? { p_token: ServTek.token() || '', ...args } : args),
       });
       data = await res.json().catch(() => null);
