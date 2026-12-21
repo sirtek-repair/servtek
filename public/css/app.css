@@ -258,3 +258,6 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .admin-nav { display: flex; gap: 8px; margin: 4px 0 14px; }
 .admin-nav button { flex: 1; min-height: 52px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
 .admin-nav button.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.topbar .brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand .logo { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; display: block; }
+.logo-big { display: block; width: 64px; height: 64px; border-radius: 14px; margin: 0 0 14px; }
