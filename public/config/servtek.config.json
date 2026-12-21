@@ -54,10 +54,14 @@
     {
       "id": "window_tables",
       "label": "WINDOW TABLES",
-      "seats": "Window seating",
+      "seats": "Tables 1–4",
       "side": "window",
-      "seat_list": [],
-      "_note": "Add the window table numbers to seat_list, e.g. [\"W1\",\"W2\"]. Empty = runner picks the section only."
+      "seat_list": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
     },
     {
       "id": "window_bar",
@@ -79,8 +83,7 @@
         "2",
         "3",
         "4"
-      ],
-      "_note": "Tables 1–4 (to confirm)."
+      ]
     }
   ],
   "timezone": "America/New_York",

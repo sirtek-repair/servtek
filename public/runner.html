@@ -41,17 +41,14 @@
     </div>
     <div class="type-line" id="req-note"></div>
     <div class="suggest hidden" id="req-suggest"></div>
-    <h2 class="label">who handles it</h2>
-    <div class="handler" id="handler">
-      <button type="button" data-handler="host" class="selected">host<small>sends it to the host</small></button>
-      <button type="button" data-handler="runner">I’ll handle it<small>just logs it</small></button>
-    </div>
-    <button class="send" id="send" type="button">send to host</button>
-    <h2 class="label">one tap</h2>
     <div class="presets">
-      <button class="tap" type="button" data-type="napkins" data-send="Napkins">napkins</button>
-      <button class="tap" type="button" data-type="utensils" data-send="Utensils">utensils</button>
-      <button class="tap" type="button" data-type="check" data-send="Check">check</button>
+      <button class="tap" type="button" data-type="napkins" data-fill="Napkins">napkins</button>
+      <button class="tap" type="button" data-type="utensils" data-fill="Utensils">utensils</button>
+      <button class="tap" type="button" data-type="check" data-fill="Check">check</button>
+    </div>
+    <div class="runner-actions">
+      <button class="send" id="send" type="button">send to host<small>needs a server</small></button>
+      <button class="send self" id="log" type="button">log it<small>I’ll handle it</small></button>
     </div>
   </div>
   <h2 class="label">my requests</h2>

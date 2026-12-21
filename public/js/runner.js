@@ -1,9 +1,10 @@
-// Food runner. Pick the section, then the exact table / bar seat, then type or dictate the request.
-// "host" sends it to the host; "I'll handle it" only logs it (tracked in reports, nobody alerted).
-// The choice stays until changed, and applies to the one-tap napkins / utensils / check too.
+// Food runner. Pick the section, then the exact table / bar seat, then type or dictate the request
+// (or tap napkins / utensils / check to fill it in), then one of two buttons:
+//   send to host — needs a server: the host gets it, DISPATCH then DONE
+//   log it       — the runner handles it: only tracked (reports), nobody alerted; the runner taps DONE
 (function () {
   const $ = id => document.getElementById(id);
-  let config = null, connected = false, sending = false, section = null, seat = null, snap = null, handler = 'host';
+  let config = null, connected = false, sending = false, section = null, seat = null, snap = null, presetType = null;
   const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
   const compose = createComposer('req', { onFlash: m => flash(m, 'info') });
   const sec = () => config.sections.find(s => s.id === section);
@@ -22,11 +23,9 @@
     $('pick-first').textContent = !section ? 'pick a section first.' : 'pick the table / seat.';
     $('pick-first').classList.toggle('hidden', !!ready());
     const ok = connected && !sending;
-    document.querySelectorAll('#step2 [data-send]').forEach(b => { b.disabled = !ok; });
-    $('send').disabled = !ok;
-    document.querySelectorAll('#handler [data-handler]').forEach(b => b.classList.toggle('selected', b.dataset.handler === handler));
-    $('send').classList.toggle('self', handler === 'runner');
-    $('send').textContent = sending ? 'saving…' : !connected ? 'not connected — can’t send' : handler === 'runner' ? 'log it — I’ll handle it' : 'send to host';
+    $('send').disabled = !ok; $('log').disabled = !ok;
+    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'send to host<small>needs a server</small>';
+    $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'log it<small>I’ll handle it</small>';
   }
   function renderMine() {
     if (!snap) return;
@@ -41,19 +40,18 @@
     (section ? $('seats') : $('sections')).scrollIntoView({ behavior: 'smooth', block: 'center' });
     return true;
   }
-  async function send(item_type, item_text, transcript, clearText) {
+  async function send(target, item_type, item_text, transcript) {
     if (sending) return;
     if (!connected) { flash('not sent — connection lost. wait for it to reconnect.'); return; }
-    const target = handler;
     const payload = { p_target: target, p_section: section, p_seat: seat, p_side: sec().side, p_item_type: item_type,
       p_item_text: item_text, p_quantity: 1, p_transcript_raw: transcript || null, p_client_key: ServTek.newKey() };
     const where = ServTek.where(enriched({ target_role: target, section, seat }));
     const attempt = async () => {
-      sending = true; render();
+      sending = target; render();
       try {
         const res = await ServTek.rpc('st_create_request', payload);
         ServTek.notifyChanged();
-        section = null; seat = null; if (clearText) compose.reset();
+        section = null; seat = null; presetType = null; compose.reset();
         flashMsg('ok', target === 'runner' ? `logged: ${ServTek.esc(item_text)} · ${ServTek.esc(where)} — tap done when handled` : `sent to host: ${ServTek.esc(item_text)} → ${ServTek.esc(where)}`,
           { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
       } catch (e) {
@@ -64,10 +62,6 @@
     await attempt();
   }
 
-  $('handler').addEventListener('click', e => {
-    const b = e.target.closest('[data-handler]'); if (!b) return;
-    handler = b.dataset.handler; render();
-  });
   $('sections').addEventListener('click', e => {
     const b = e.target.closest('[data-id]'); if (!b) return;
     if (section !== b.dataset.id) seat = null;
@@ -78,17 +72,25 @@
     const b = e.target.closest('[data-seat]'); if (!b) return;
     seat = b.dataset.seat; hideFlash(); render();
   });
+  // napkins / utensils / check fill in the request; the runner then picks send to host or log it
   $('step2').addEventListener('click', e => {
-    const b = e.target.closest('[data-send]'); if (!b) return;
-    if (!needPick()) send(b.dataset.type, b.dataset.send);
+    const b = e.target.closest('[data-fill]'); if (!b) return;
+    compose.stop(); $('req-text').value = b.dataset.fill; presetType = b.dataset.type;
+    $('req-text').dispatchEvent(new Event('input', { bubbles: true }));
   });
-  $('send').addEventListener('click', () => {
+  $('req-text').addEventListener('input', () => {
+    const t = presetType && document.querySelector(`[data-type="${presetType}"]`);
+    if (t && $('req-text').value.trim() !== t.dataset.fill) presetType = null;
+  });
+  function go(target) {
     if (needPick()) return;
     const text = compose.value();
-    if (!text) { flash('type or dictate the request first.', 'info', 2500); return; }
+    if (!text) { flash('type or dictate the request first, or tap napkins / utensils / check.', 'info', 2500); return; }
     compose.stop();
-    send('other', text, compose.transcript(), true);
-  });
+    send(target, presetType || 'other', text, presetType ? null : compose.transcript());
+  }
+  $('send').addEventListener('click', () => go('host'));
+  $('log').addEventListener('click', () => go('runner'));
   ServTek.bindActions($('mine'), { isConnected: () => connected, onFlash: flash,
     onChange: id => { snap.requests = snap.requests.filter(r => r.id !== id); renderMine(); } });
 

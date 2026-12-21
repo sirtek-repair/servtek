@@ -4,7 +4,7 @@ Staff-only floor-service app. No guest screens and no guest data. Three request 
 
 - **Busser → bartender:** the busser picks WINDOW SIDE or BATHROOM SIDE and types or speaks the drink; it shows on that side's bar iPad.
 - **Bartender → busser:** the bartender taps supplies (ice, oranges, Prosecco, …) with **+ / −** counts, or types/speaks something else; it shows on the busser's screen, labeled by side.
-- **Food runner → host:** the runner picks the section and the exact table / bar seat and types or speaks the request; the host taps **DISPATCH**, then **DONE**. Or the runner picks **I’ll handle it**: nothing is sent, the request is just logged (where, what, who, how long) and the runner taps **DONE** when it’s handled.
+- **Food runner → host:** the runner picks the section and the exact table / bar seat and types or speaks the request; the host taps **DISPATCH**, then **DONE**. Or the runner taps **log it** (I’ll handle it): nothing is sent, the request is just logged (where, what, who, how long) and the runner taps **DONE** when it’s handled.
 
 Every screen can mark what it sent or received as DONE. The manager sees every flow live, can check anything off or nudge it, and can send to the bartender, busser or host from the **send** tab without switching dashboards. Managers can still open any individual dashboard from Settings.
 
