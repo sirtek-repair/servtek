@@ -202,9 +202,6 @@ table.data td.flag, table.data tr.total td.flag { background: var(--red); color:
 table.data td.flag .lbl { color: #fee2e2; }
 table.data td.ok { color: var(--green); font-weight: 700; }
 table.data tr.total td { font-weight: 700; background: #111114; }
-.recon input { width: 80px; font-weight: 600; text-align: right; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: #000; color: var(--text); }
-.recon .cell { display: grid; grid-template-columns: auto auto; gap: 2px 8px; justify-content: end; align-items: center; }
-.recon .cell .lbl { color: var(--muted); font-size: 10px; letter-spacing: .05em; }
 .mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; }
 .mrow .item { font-size: 15px; font-weight: 600; flex: 1 1 220px; text-transform: none; }
 .mrow .meta { color: var(--muted); font-size: 12px; }

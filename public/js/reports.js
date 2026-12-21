@@ -1,4 +1,4 @@
-// Report math, CSV and Toast reconciliation, run in the manager's browser on the rows
+// Report math and CSV, run in the manager's browser on the rows
 // returned by st_requests_between. Works in the browser (window.ServTekReports) and in Node (tests).
 //   host dispatch = created_at → dispatched_at (runner → host requests)
 //   time to done  = created_at → completed_at (every flow)
@@ -122,28 +122,6 @@
       ...rep.by_staff.map(s => line('person', s))]);
   }
 
-  // Sides × hour blocks (+ '*' totals). A difference other than 0 is flagged.
-  function reconcile(nrows, toastRows, c) {
-    const drinks = nrows.filter(r => r.item_type === 'drink' && (r.target_role || 'bartender') === 'bartender'); // busser → bar drinks
-    const blocks = [...blockLabels(drinks, c), '*'];
-    const sides = [...Object.keys(c.sides), '*'];
-    const toast = Object.fromEntries((toastRows || []).map(t => [`${t.side}|${t.hour_block}`, t.drink_count]));
-    const cells = {};
-    for (const s of sides) {
-      cells[s] = {};
-      for (const b of blocks) {
-        const servtek = drinks.filter(r => (s === '*' || r.side === s) && (b === '*' || r.hour_block === b)).length;
-        const t = toast[`${s}|${b}`];
-        const diff = t == null ? null : t - servtek;
-        cells[s][b] = { servtek, toast: t ?? null, diff, flag: diff != null && diff !== 0 };
-      }
-    }
-    return {
-      blocks, cells, sides: sides.map(id => ({ id, label: id === '*' ? 'Whole night' : c.sides[id].label })),
-      flagged: Object.values(cells).flatMap(r => Object.values(r)).filter(x => x.flag).length,
-    };
-  }
-
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, reconcile };
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

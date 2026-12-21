@@ -1,4 +1,4 @@
-// Manager: live escalations, nightly report + CSV, Toast reconciliation, request review with visit checks.
+// Manager: live (all flows), send, nightly report + CSV, request review with visit checks, settings.
 (function () {
   const $ = id => document.getElementById(id);
   const esc = ServTek.esc;
@@ -20,7 +20,7 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['live', 'send', 'report', 'recon', 'requests', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    for (const id of ['live', 'send', 'report', 'requests', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
     $('night-bar').classList.toggle('hidden', ['live', 'send', 'settings'].includes(t));
     history.replaceState(null, '', t === 'live' ? location.pathname : `#${t}`);
     loadTab();
@@ -32,7 +32,6 @@
   async function loadTab() {
     try {
       if (tab === 'report') await loadReport();
-      else if (tab === 'recon') await loadRecon();
       else if (tab === 'requests') await loadRequests();
       else if (tab === 'settings') renderStaff(await ServTek.rpc('st_staff_list'));
     } catch (e) { flash(`Couldn’t load: ${esc(e.message)}`); }
@@ -118,40 +117,6 @@
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. undone (cancelled) requests are left out.</p>
       ${table('By flow', r.by_flow)}${table('By section (runner → host)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('By person', r.by_staff)}`;
   }
-
-  // ---------- reconciliation ----------
-  function renderRecon(r) {
-    $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
-    const blockName = b => (b === '*' ? 'Whole night' : b);
-    const cell = (side, b) => {
-      const c = r.cells[side][b];
-      const diff = c.diff == null ? '' : `<span class="lbl">Diff</span><b>${c.diff > 0 ? '+' : ''}${c.diff}</b>`;
-      return `<td class="${c.flag ? 'flag' : c.diff === 0 ? 'ok' : ''}"><div class="cell">
-        <span class="lbl">ServTek</span><b>${c.servtek}</b>
-        <span class="lbl">Toast</span><input inputmode="numeric" pattern="[0-9]*" value="${c.toast ?? ''}" data-side="${esc(side)}" data-block="${esc(b)}" aria-label="Toast count ${esc(side)} ${esc(b)}" ${connected ? '' : 'disabled'}>
-        ${diff}</div></td>`;
-    };
-    $('recon').innerHTML = `<div class="tablewrap recon"><table class="data">
-      <thead><tr><th>Side</th>${r.blocks.map(b => `<th>${esc(blockName(b))}</th>`).join('')}</tr></thead>
-      <tbody>${r.sides.map(s => `<tr class="${s.id === '*' ? 'total' : ''}"><td>${esc(s.label)}</td>${r.blocks.map(b => cell(s.id, b)).join('')}</tr>`).join('')}</tbody>
-    </table></div>
-    <p class="note">${r.flagged ? `<b style="color:#ff8a8a">${r.flagged} difference${r.flagged > 1 ? 's' : ''} flagged.</b>` : 'No differences flagged.'}</p>`;
-  }
-  async function reconData(n = night()) {
-    const [rows, toast] = await Promise.all([fetchNight(n), ServTek.rpc('st_toast_counts', { p_night: n })]);
-    return ServTekReports.reconcile(active(rows), toast, config);
-  }
-  async function loadRecon() { renderRecon(await reconData()); }
-  $('recon').addEventListener('change', async e => {
-    const inp = e.target.closest('input[data-side]'); if (!inp) return;
-    const v = inp.value.trim();
-    if (v !== '' && !/^\d+$/.test(v)) { flash('Enter a whole number, or leave it empty.'); return; }
-    try {
-      await ServTek.rpc('st_set_toast_count', { p_night: night(), p_side: inp.dataset.side, p_hour_block: inp.dataset.block, p_count: v === '' ? null : Number(v) });
-      renderRecon(await reconData());
-      flash('Saved.', 'ok', 1200);
-    } catch (err) { flash(`Not saved — ${esc(err.message)}`); }
-  });
 
   // ---------- requests + visit checks ----------
   async function loadRequests() {
@@ -271,16 +236,12 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
-    if (/^#(settings|send|report|recon|requests)$/.test(location.hash)) showTab(location.hash.slice(1));
-    reconData().then(r => {
-      $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
-    }).catch(() => {});
+    if (/^#(settings|send|report|requests)$/.test(location.hash)) showTab(location.hash.slice(1));
     ServTek.connectLive({
       getConfig: () => config,
       onStatus: c => {
         connected = c;
         ServTek.renderConnBanner(c, 'Showing the last data loaded. Saving is paused until it reconnects.');
-        document.querySelectorAll('#recon input').forEach(i => { i.disabled = !c; });
       },
       onSnapshot: s => {
         document.querySelectorAll('.ovm').forEach(e => { e.textContent = config.overdue_minutes; });

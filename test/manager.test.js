@@ -81,21 +81,6 @@ test('requests CSV for a night: all rows incl. cancelled, local time, intervals,
   assert.ok(rep.includes('hour_block,9–close,1')); assert.ok(rep.includes('overall,All requests,6')); assert.ok(rep.includes('flow,runner → host,2'));
 });
 
-test('reconciliation against manually entered Toast counts, flagged when the difference is not 0', async () => {
-  const rows = await nightRows(false);
-  let toast = (await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: '*', p_hour_block: '*', p_count: 6 })).body;
-  let rc = R.reconcile(rows, toast, config);
-  assert.deepEqual(rc.cells['*']['*'], { servtek: 3, toast: 6, diff: 3, flag: true }, 'only busser → bar drinks count');
-  toast = (await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: 'window', p_hour_block: '5–7', p_count: 2 })).body;
-  rc = R.reconcile(rows, toast, config);
-  assert.deepEqual(rc.cells.window['5–7'], { servtek: 2, toast: 2, diff: 0, flag: false });
-  assert.equal(rc.flagged, 1);
-  toast = (await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: '*', p_hour_block: '*', p_count: null })).body;
-  assert.equal(R.reconcile(rows, toast, config).cells['*']['*'].toast, null);
-  assert.equal((await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: '*', p_hour_block: '*', p_count: -1 })).code, 'ST400');
-  assert.equal((await host.call('st_toast_counts', { p_night: NIGHT })).code, 'ST403');
-});
-
 test('visit check: optional yes/no/10+, one answer per request, host or manager only', async () => {
   ids.a = ids.c;
   assert.equal((await host.call('st_set_visit_check', { p_id: ids.a, p_answer: 'yes' })).status, 200);

@@ -118,7 +118,7 @@ create table if not exists st_visit_checks (
   recorded_at timestamptz not null default now()
 );
 
--- Manager-entered Toast drink counts (no Toast API in v1). side/hour_block '*' = total.
+-- Old manager-entered Toast drink counts (reconciliation removed; table kept so no data is deleted).
 create table if not exists st_toast_counts (
   night       date not null,
   side        text not null,
@@ -502,29 +502,9 @@ begin
     from st_requests r where r.created_at >= p_from and r.created_at < p_to);
 end $$;
 
-create or replace function st_toast_counts(p_token text, p_night date) returns jsonb
-language plpgsql security definer set search_path = public as $$
-begin
-  perform st_auth(p_token, array['manager']);
-  return (select coalesce(jsonb_agg(jsonb_build_object('side', side, 'hour_block', hour_block, 'drink_count', drink_count)), '[]')
-          from st_toast_counts where night = p_night);
-end $$;
-
-create or replace function st_set_toast_count(p_token text, p_night date, p_side text, p_hour_block text, p_count int) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare a record;
-begin
-  select * into a from st_auth(p_token, array['manager']);
-  if coalesce(p_side, '') = '' or coalesce(p_hour_block, '') = '' then perform st_err('ST400', 'Side and hour block are required'); end if;
-  if p_count is null then
-    delete from st_toast_counts where night = p_night and side = p_side and hour_block = p_hour_block;
-  elsif p_count < 0 or p_count > 100000 then perform st_err('ST400', 'Count must be a whole number, 0 or more');
-  else
-    insert into st_toast_counts (night, side, hour_block, drink_count, entered_by) values (p_night, p_side, p_hour_block, p_count, a.staff_id)
-      on conflict (night, side, hour_block) do update set drink_count = excluded.drink_count, entered_by = excluded.entered_by, entered_at = now();
-  end if;
-  return st_toast_counts(p_token, p_night);
-end $$;
+-- Toast reconciliation was removed; the old st_toast_counts table is left as is (unused).
+drop function if exists st_set_toast_count(text,date,text,text,int);
+drop function if exists st_toast_counts(text,date);
 
 -- ---------- staff management (manager) ----------
 create or replace function st_staff_list(p_token text) returns jsonb
@@ -646,7 +626,7 @@ do $$ begin
       st_create_request(text,text,text,text,text,text,text,int,text,text),
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
       st_cancel(text,bigint), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
-      st_toast_counts(text,date), st_set_toast_count(text,date,text,text,int), st_staff_list(text),
+      st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint) to anon, authenticated';
   end if;
 end $$;
