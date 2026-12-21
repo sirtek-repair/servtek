@@ -255,3 +255,6 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .who-btn:active, .who-btn:hover { border-color: var(--border); background: var(--surface2); }
 .toggle-note { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .sides.dest { grid-template-columns: repeat(3, 1fr); }
+.admin-nav { display: flex; gap: 8px; margin: 4px 0 14px; }
+.admin-nav button { flex: 1; min-height: 52px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+.admin-nav button.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

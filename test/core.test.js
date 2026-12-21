@@ -219,19 +219,19 @@ test('dashboard access: toggles per person, picker at login, switching, manager 
   await restaff();
 });
 
-test('staff guard rails: dashboards, unique PINs, 6–8 digit manager PINs, own manager access', async () => {
+test('staff guard rails: dashboards, unique PINs, 4–8 digit PINs, own manager access', async () => {
   const save = f => env.mgr.call('st_staff_save', { p_id: null, p_display_name: 'Zed', p_pin: '1357', p_active: true, ...f });
   assert.equal((await save({ p_dashboards: [] })).code, 'ST400');
   assert.equal((await save({ p_dashboards: ['busser', 'chef'] })).code, 'ST400');
   assert.equal((await save({ p_dashboards: ['busser'], p_display_name: '  ' })).code, 'ST400', 'name required');
   const dup = await save({ p_dashboards: ['busser'], p_pin: '1111' });
   assert.equal(dup.code, 'ST400'); assert.match(dup.body.message, /already used/);
-  assert.equal((await save({ p_dashboards: ['busser', 'manager'], p_pin: '13579' })).code, 'ST400', 'manager PIN too short');
+  assert.equal((await save({ p_dashboards: ['busser', 'manager'], p_pin: '135' })).code, 'ST400', 'PIN too short');
   const ok = await save({ p_dashboards: ['busser', 'manager'], p_pin: '135790' });
   assert.equal(ok.status, 200);
-  // giving someone manager access needs a new long PIN
+  // giving someone manager access keeps their PIN
   const zed2 = (await save({ p_display_name: 'Zed Two', p_dashboards: ['busser'], p_pin: '8642' })).body.find(p => p.display_name === 'Zed Two');
-  assert.equal((await env.mgr.call('st_staff_save', { p_id: zed2.id, p_display_name: 'Zed Two', p_dashboards: ['busser', 'manager'], p_pin: null, p_active: true })).code, 'ST400');
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: zed2.id, p_display_name: 'Zed Two', p_dashboards: ['busser', 'manager'], p_pin: null, p_active: true })).status, 200);
   assert.equal((await env.mgr.call('st_staff_save', { p_id: zed2.id, p_display_name: 'Zed Two', p_dashboards: ['busser', 'manager'], p_pin: '864200', p_active: true })).status, 200);
   assert.equal((await env.mgr.call('st_staff_save', { p_id: env.mgr.user.id, p_display_name: 'M', p_dashboards: ['host'], p_pin: null, p_active: true })).code, 'ST400');
   assert.equal((await host.call('st_staff_save', { p_id: null, p_display_name: 'x', p_dashboards: ['busser'], p_pin: '9753', p_active: true })).code, 'ST403');
@@ -292,7 +292,7 @@ test('anyone changes their own PIN (no current PIN needed); other devices are lo
   assert.equal((await env.login('5050')).user.display_name, 'Pat');
   assert.equal((await env.rpc('st_change_pin', { p_token: 'nope', p_new: '6161' })).code, 'ST401', 'must be logged in');
   const m = await env.login('999999');
-  assert.equal((await m.call('st_change_pin', { p_new: '4321' })).code, 'ST400', 'manager PIN stays 6–8 digits');
+  assert.equal((await m.call('st_change_pin', { p_new: '123' })).code, 'ST400', 'PIN must be 4–8 digits');
 });
 
 test('accountability: manager sees who sent, dispatched, finished or undid each request', async () => {

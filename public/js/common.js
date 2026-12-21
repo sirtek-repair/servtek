@@ -92,12 +92,11 @@
     const slot = document.querySelector('.dash-slot');
     if (!slot) return;
     const onManager = me.role === 'manager';
-    if (onManager) { slot.innerHTML = ''; return; } // manager dashboard: everything is in its settings tab
     slot.innerHTML = (me.dashboards || []).length > 1
       ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '';
     // Tapping your name opens settings (my pin, log out, dashboards; staff for managers).
     const who = document.getElementById('who');
-    if (who) {
+    if (who && !onManager) { // the manager dashboard has a settings tab instead
       who.classList.add('who-btn'); who.setAttribute('role', 'button'); who.tabIndex = 0;
       who.title = 'settings';
       const open = () => (onManager && window.ServTekShowTab ? window.ServTekShowTab('settings') : ServTek.openSettings(me));
@@ -134,7 +133,7 @@
       else if (a === 'pin') { el.remove(); ServTek.openChangePin(me); }
       else if (a === 'dash') { el.remove(); ServTek.openDashboardPicker(me, false); }
       else if (a === 'logout') ServTek.logout();
-      else if (a === 'staff') { try { await ServTek.rpc('st_switch', { p_role: 'manager', p_side: null }); location.href = 'manager.html#settings'; } catch (x) { alert(x.message); } }
+      else if (a === 'staff') { try { await ServTek.rpc('st_switch', { p_role: 'manager', p_side: null }); location.href = 'manager.html#staff'; } catch (x) { alert(x.message); } }
     };
   };
 

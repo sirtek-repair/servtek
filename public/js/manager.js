@@ -17,15 +17,24 @@
   }
 
   // ---------- tabs ----------
+  // Top tabs: live, send, admin (report / requests / staff), settings.
+  const ADMIN = ['report', 'requests', 'staff'];
+  let lastAdmin = 'report';
   function showTab(t) {
+    if (t === 'admin') t = lastAdmin;
+    if (ADMIN.includes(t)) lastAdmin = t;
     tab = t;
-    document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['live', 'send', 'report', 'requests', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
-    $('night-bar').classList.toggle('hidden', ['live', 'send', 'settings'].includes(t));
+    const top = ADMIN.includes(t) ? 'admin' : t;
+    document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === top));
+    document.querySelectorAll('#admin-nav [data-sub]').forEach(b => b.classList.toggle('active', b.dataset.sub === t));
+    $('admin-nav').classList.toggle('hidden', top !== 'admin');
+    for (const id of ['live', 'send', 'report', 'requests', 'staff', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    $('night-bar').classList.toggle('hidden', !['report', 'requests'].includes(t));
     history.replaceState(null, '', t === 'live' ? location.pathname : `#${t}`);
     loadTab();
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+  $('admin-nav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) showTab(b.dataset.sub); });
   $('night').addEventListener('change', loadTab);
   $('refresh').addEventListener('click', loadTab);
 
@@ -33,7 +42,7 @@
     try {
       if (tab === 'report') await loadReport();
       else if (tab === 'requests') await loadRequests();
-      else if (tab === 'settings') renderStaff(await ServTek.rpc('st_staff_list'));
+      else if (tab === 'staff') renderStaff(await ServTek.rpc('st_staff_list'));
     } catch (e) { flash(`Couldn’t load: ${esc(e.message)}`); }
   }
 
@@ -178,15 +187,15 @@
     $('staff').innerHTML = `
       <form class="staff-form" id="staff-new" autocomplete="off">
         <h3 class="sub" style="margin-top:0">add a person</h3>
-        <input name="display_name" placeholder="name shown on screens, e.g. Maria" required>
-        <input name="pin" placeholder="pin (4–8 digits, managers 6–8)" inputmode="numeric" pattern="[0-9]{4,8}" required>
+        <input name="display_name" placeholder="name" required>
+        <input name="pin" placeholder="4–8 digits" inputmode="numeric" pattern="[0-9]{4,8}" required>
         <div class="full"><div class="k">dashboards they can open</div>${toggles(['busser'], false)}</div>
         <button type="submit">add</button>
       </form>
-      <p class="note">staff log in with their pin only, so every pin must be different. manager turns on every dashboard and needs a 6–8 digit pin. someone with more than one dashboard picks which one at login and can switch from the dashboards button.</p>
+      <p class="note">staff log in with their pin only, so every pin must be different. manager turns on every dashboard. someone with more than one dashboard picks which one at login and can switch from the dashboards button.</p>
       <div class="staff-list">${list.map(p => `<div class="staff-card ${p.active ? '' : 'off'}" data-id="${p.id}">
           <input name="display_name" value="${esc(p.display_name)}" aria-label="name">
-          <input name="pin" placeholder="new pin (blank = keep)" inputmode="numeric" pattern="[0-9]{4,8}" aria-label="new pin">
+          <input name="pin" placeholder="new pin" inputmode="numeric" pattern="[0-9]{4,8}" aria-label="new pin">
           <label class="toggle active-t"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${p.id === myId ? 'disabled' : ''}><span>login on</span></label>
           <div class="full">${toggles(p.dashboards && p.dashboards.length ? p.dashboards : [p.role], p.id === myId)}</div>
           <button type="button" data-save="${p.id}">save</button>
@@ -236,7 +245,7 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
-    if (/^#(settings|send|report|requests)$/.test(location.hash)) showTab(location.hash.slice(1));
+    if (/^#(settings|send|admin|report|requests|staff)$/.test(location.hash)) showTab(location.hash.slice(1));
     ServTek.connectLive({
       getConfig: () => config,
       onStatus: c => {

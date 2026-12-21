@@ -27,11 +27,15 @@
 <nav class="mgr-nav" id="tabs">
   <button data-tab="live" class="active">Live<span class="badge hidden" id="late-badge"></span></button>
   <button data-tab="send">Send</button>
-  <button data-tab="report">Report</button>
-  <button data-tab="requests">Requests</button>
+  <button data-tab="admin">Admin</button>
   <button data-tab="settings">Settings</button>
 </nav>
 <main>
+  <div class="admin-nav hidden" id="admin-nav">
+    <button type="button" data-sub="report">report</button>
+    <button type="button" data-sub="requests">requests</button>
+    <button type="button" data-sub="staff">staff</button>
+  </div>
   <div class="toolbar hidden" id="night-bar">
     <label for="night" style="color:var(--muted);font-weight:700">Night</label>
     <input type="date" id="night">
@@ -104,7 +108,8 @@
     <h2 class="sec">open a dashboard</h2>
     <p class="note">managers can open and use every dashboard. on a dashboard you act as that role; switch back from the dashboards button.</p>
     <div class="settings-row" id="dash-row"></div>
-    <h2 class="sec">staff</h2>
+  </section>
+  <section id="tab-staff" class="hidden">
     <div id="staff"></div>
   </section>
 </main>

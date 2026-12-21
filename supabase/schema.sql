@@ -516,12 +516,11 @@ begin
             order by active desc, ('manager' = any (dashboards)) desc, lower(display_name)), '[]') from st_staff);
 end $$;
 
--- PIN rules: 4–8 digits; 6–8 for anyone with manager access (they can see the night's data); unique per person.
+-- PIN rules: 4–8 digits for everyone; unique per person.
 create or replace function st_check_pin(p_pin text, p_manager boolean, p_except bigint) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 begin
   if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PIN must be 4–8 digits'); end if;
-  if p_manager and p_pin !~ '^\d{6,8}$' then perform st_err('ST400', 'Manager PINs must be 6–8 digits'); end if;
   if exists (select 1 from st_staff where active and id is distinct from p_except
                and (pin_key = st_pin_key(p_pin) or (pin_key is null and pin_hash = crypt(p_pin, pin_hash)))) then
     perform st_err('ST400', 'That PIN is already used by someone. Pick another.');
@@ -554,10 +553,7 @@ begin
   else
     select * into old from st_staff where id = p_id;
     if not found then perform st_err('ST404', 'No such person'); end if;
-    if pin is not null then perform st_check_pin(pin, 'manager' = any (d), p_id);
-    elsif 'manager' = any (d) and not ('manager' = any (old.dashboards)) then
-      perform st_err('ST400', 'Turning on manager needs a new 6–8 digit PIN');
-    end if;
+    if pin is not null then perform st_check_pin(pin, 'manager' = any (d), p_id); end if;
     if coalesce(p_active, true) and not old.active and pin is null then
       perform st_check_pin_free(p_id); -- turning a login back on: their PIN must still be unique
     end if;
@@ -604,13 +600,13 @@ begin
 end $$;
 
 -- First-time setup only: creates the first manager when there are no staff yet.
--- Run in the SQL editor:  select st_bootstrap_manager('Your Name', '123456');   (PIN: 6–8 digits)
+-- Run in the SQL editor:  select st_bootstrap_manager('Your Name', '123456');   (PIN: 4–8 digits)
 drop function if exists st_bootstrap_manager(text,text,text);
 create or replace function st_bootstrap_manager(p_display_name text, p_pin text) returns text
 language plpgsql security definer set search_path = public, extensions as $$
 begin
   if exists (select 1 from st_staff) then perform st_err('ST409', 'Staff already exist. Use the Staff tab.'); end if;
-  if p_pin !~ '^\d{6,8}$' then perform st_err('ST400', 'Manager PINs must be 6–8 digits'); end if;
+  if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PINs must be 4–8 digits'); end if;
   insert into st_staff (display_name, role, dashboards, pin_hash, pin_key)
     values (trim(p_display_name), 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin));
   return 'Manager created. Log in to ServTek with your PIN.';

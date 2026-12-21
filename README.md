@@ -14,7 +14,7 @@ Every screen can mark what it sent or received as DONE. The manager sees every f
 
 1. **Create a Supabase project** for ServTek (separate from other apps).
 2. **Load the database:** Supabase → SQL Editor → New query → paste all of [`supabase/schema.sql`](supabase/schema.sql) → Run. **Run it again after every ServTek update that changes this file**; it upgrades the database in place and keeps all data.
-3. **Create the first manager** in the same SQL Editor (your name and a 6–8 digit PIN):
+3. **Create the first manager** in the same SQL Editor (your name and a 4–8 digit PIN):
    ```sql
    select st_bootstrap_manager('Your Name', '123456');
    ```
@@ -24,7 +24,7 @@ Every screen can mark what it sent or received as DONE. The manager sees every f
 
 ## Logins and dashboards
 
-- Everyone logs in with **just a PIN**, so every PIN must be different (the Staff tab refuses a PIN that's taken). Floor PINs are 4–8 digits; anyone with **manager** access needs **6–8 digits**, because managers can see the night's data.
+- Everyone logs in with **just a PIN**, so every PIN must be different (the Staff tab refuses a PIN that's taken). PINs are 4–8 digits.
 - Each person has **dashboard toggles**: busser, runner, host, bartender, manager. Manager access opens every dashboard. Someone with more than one dashboard picks one after logging in and can switch from the **dashboards** button in the header. A bar iPad asks which side it is.
 - 20 wrong PINs within 5 minutes pause logins from that network for 5 minutes.
 
