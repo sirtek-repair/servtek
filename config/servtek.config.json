@@ -3,7 +3,7 @@
 
   "sides": {
     "window": { "label": "WINDOW SIDE", "header": "Window side", "_note": "Right bar as seen from behind the bar, facing guests." },
-    "left":   { "label": "LEFT SIDE",   "header": "Left side",   "_note": "PLACEHOLDER name. Confirm the real name with the owner before beta." }
+    "left":   { "label": "BATHROOM SIDE", "header": "Bathroom side", "_note": "The left bar as seen from behind the bar; the side by the bathrooms. Internal id stays 'left'." }
   },
 
   "sections": [

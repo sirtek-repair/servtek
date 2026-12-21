@@ -66,6 +66,5 @@ Next: the full simulated party on the real iPads and Wi-Fi before beta sign-off.
 A "night" runs from 5 a.m. to 5 a.m. local time (`night_rollover_hour`, `timezone` in the config), so requests after midnight count toward the night they belong to. p90 is nearest-rank.
 
 ## Open questions for the owner (before beta)
-- Real name of the non-window bar side (placeholder: LEFT SIDE).
-- Which side OUTDOOR belongs to (placeholder: LEFT SIDE).
+- Which side OUTDOOR belongs to (placeholder: BATHROOM SIDE).
 - The real drink menu (`config/drinks.json` is a placeholder).
