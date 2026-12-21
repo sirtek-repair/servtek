@@ -1,5 +1,6 @@
 // Food runner. Pick the section, then the exact table / bar seat, then type or dictate the request
-// (or tap napkins / utensils / check to fill it in), then one of two buttons:
+// (or tap a quick hit — drinks, food, check, general question, napkins, utensils — to fill it in; detail can be added),
+// then one of two buttons:
 //   send to host — needs a server: the host gets it, DISPATCH then DONE
 //   log it       — the runner handles it: only tracked (reports), nobody alerted; the runner taps DONE
 (function () {
@@ -72,22 +73,22 @@
     const b = e.target.closest('[data-seat]'); if (!b) return;
     seat = b.dataset.seat; hideFlash(); render();
   });
-  // napkins / utensils / check fill in the request; the runner then picks send to host or log it
+  // quick hits fill in the request (the runner can add detail); the type is kept for reports while the text starts with it
   $('step2').addEventListener('click', e => {
     const b = e.target.closest('[data-fill]'); if (!b) return;
-    compose.stop(); $('req-text').value = b.dataset.fill; presetType = b.dataset.type;
+    compose.stop(); $('req-text').value = b.dataset.fill + ' '; presetType = b.dataset.type; $('req-text').focus();
     $('req-text').dispatchEvent(new Event('input', { bubbles: true }));
   });
   $('req-text').addEventListener('input', () => {
-    const t = presetType && document.querySelector(`[data-type="${presetType}"]`);
-    if (t && $('req-text').value.trim() !== t.dataset.fill) presetType = null;
+    const t = presetType && document.querySelector(`#step2 [data-type="${presetType}"]`);
+    if (t && !$('req-text').value.trim().toLowerCase().startsWith(t.dataset.fill.toLowerCase())) presetType = null;
   });
   function go(target) {
     if (needPick()) return;
     const text = compose.value();
-    if (!text) { flash('type or dictate the request first, or tap napkins / utensils / check.', 'info', 2500); return; }
+    if (!text) { flash('type or dictate the request first, or tap a quick hit.', 'info', 2500); return; }
     compose.stop();
-    send(target, presetType || 'other', text, presetType ? null : compose.transcript());
+    send(target, presetType || 'other', text, compose.transcript());
   }
   $('send').addEventListener('click', () => go('host'));
   $('log').addEventListener('click', () => go('runner'));
