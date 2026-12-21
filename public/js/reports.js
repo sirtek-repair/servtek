@@ -44,7 +44,7 @@
   function percentile(v, p) { const n = v.length; if (!n) return null; return v[Math.max(0, Math.ceil((p / 100) * n) - 1)]; } // nearest rank
   function stats(values) {
     const v = values.filter(x => x != null).sort((a, b) => a - b);
-    return { n: v.length, median: median(v), p90: percentile(v, 90) };
+    return { n: v.length, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, p90: percentile(v, 90) };
   }
 
   // Rows of one night with derived fields. Cancelled rows kept only when includeCancelled.
@@ -115,9 +115,9 @@
   }
   function reportCsv(rep, night) {
     const header = ['night', 'group', 'value', 'count', 'dispatched', 'done', 'escalated',
-      'host_dispatch_n', 'host_dispatch_median_min', 'host_dispatch_p90_min', 'done_n', 'done_median_min', 'done_p90_min'];
+      'host_dispatch_n', 'host_dispatch_avg_min', 'host_dispatch_p90_min', 'done_n', 'done_avg_min', 'done_p90_min'];
     const line = (g, s) => [night, g, s.label, s.count, s.dispatched, s.done, s.escalated,
-      s.host.n, minutesUp(s.host.median), minutesUp(s.host.p90), s.bartender.n, minutesUp(s.bartender.median), minutesUp(s.bartender.p90)];
+      s.host.n, minutesUp(s.host.avg), minutesUp(s.host.p90), s.bartender.n, minutesUp(s.bartender.avg), minutesUp(s.bartender.p90)];
     return toCsv(header, [line('overall', rep.overall), ...rep.by_flow.map(s => line('flow', s)), ...rep.by_section.map(s => line('section', s)),
       ...rep.by_side.map(s => line('side', s)), ...rep.by_hour_block.map(s => line('hour_block', s)),
       ...rep.by_staff.map(s => line('person', s))]);

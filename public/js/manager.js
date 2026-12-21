@@ -90,10 +90,10 @@
     return `<h2 class="sec">${esc(title)}</h2><div class="tablewrap"><table class="data">
       <thead><tr class="grp"><th></th><th colspan="3"></th><th colspan="3">Host dispatch</th><th colspan="3">Time to done</th></tr>
       <tr><th>${esc(title.replace(/^By /, ''))}</th><th>Count</th><th>Done</th><th>Escal.</th>
-      <th>n</th><th>Median</th><th>p90</th><th>n</th><th>Median</th><th>p90</th></tr></thead>
+      <th>n</th><th>Average</th><th>p90</th><th>n</th><th>Average</th><th>p90</th></tr></thead>
       <tbody>${rows.map(s => `<tr><td>${esc(s.label)}</td><td>${s.count}</td><td>${s.done}</td><td>${s.escalated}</td>
-        <td>${s.host.n}</td><td>${dur(s.host.median)}</td><td>${dur(s.host.p90)}</td>
-        <td>${s.bartender.n}</td><td>${dur(s.bartender.median)}</td><td>${dur(s.bartender.p90)}</td></tr>`).join('')}</tbody>
+        <td>${s.host.n}</td><td>${dur(s.host.avg)}</td><td>${dur(s.host.p90)}</td>
+        <td>${s.bartender.n}</td><td>${dur(s.bartender.avg)}</td><td>${dur(s.bartender.p90)}</td></tr>`).join('')}</tbody>
     </table></div>`;
   }
   // Every request of the selected night (cancelled included), with derived report fields.
@@ -124,8 +124,8 @@
     const o = r.overall;
     $('report').innerHTML = `<div class="cards">
         <div class="card"><div class="k">Requests</div><div class="v">${o.count}</div><div class="s">${o.done} done · ${o.escalated} escalated</div></div>
-        <div class="card"><div class="k">Host dispatch</div><div class="v">${dur(o.host.median)}</div><div class="s">median · p90 ${dur(o.host.p90)} · n ${o.host.n}</div></div>
-        <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.median)}</div><div class="s">median · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
+        <div class="card"><div class="k">Host dispatch</div><div class="v">${dur(o.host.avg)}</div><div class="s">average · p90 ${dur(o.host.p90)} · n ${o.host.n}</div></div>
+        <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.avg)}</div><div class="s">average · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
       </div>
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. undone (cancelled) requests are left out.</p>
       ${table('By flow', r.by_flow)}${table('By section (runner → host)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('By person', r.by_staff)}`;

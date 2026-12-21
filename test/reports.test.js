@@ -17,9 +17,9 @@ test('hour blocks 5–7, 7–9, 9–close (wraps midnight); outside → Other', 
   assert.equal(R.hourBlockOf('2026-12-22T07:00:00Z', c), '9–close');
   assert.equal(R.hourBlockOf('2026-12-21T20:00:00Z', c), 'Other');
 });
-test('median and nearest-rank p90', () => {
-  assert.deepEqual(R.stats([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]), { n: 10, median: 55, p90: 90 });
-  assert.deepEqual(R.stats([3, 1, 2]), { n: 3, median: 2, p90: 3 });
-  assert.deepEqual(R.stats([null, 5]), { n: 1, median: 5, p90: 5 });
-  assert.deepEqual(R.stats([]), { n: 0, median: null, p90: null });
+test('average and nearest-rank p90', () => {
+  assert.deepEqual(R.stats([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]), { n: 10, avg: 55, p90: 90 });
+  assert.deepEqual(R.stats([3, 1, 2, 10]), { n: 4, avg: 4, p90: 10 });
+  assert.deepEqual(R.stats([null, 5]), { n: 1, avg: 5, p90: 5 });
+  assert.deepEqual(R.stats([]), { n: 0, avg: null, p90: null });
 });

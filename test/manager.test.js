@@ -50,11 +50,11 @@ async function nightRows(includeCancelled) {
   return R.nightRows(rows, NIGHT, config, { includeCancelled });
 }
 
-test('report: counts, median and p90 by flow, section, side, hour block and person', async () => {
+test('report: counts, average and p90 by flow, section, side, hour block and person', async () => {
   const rep = R.report(await nightRows(false), config);
   assert.equal(rep.overall.count, 6);
-  assert.deepEqual(rep.overall.host, { n: 2, median: 60, p90: 90 });
-  assert.deepEqual(rep.overall.bartender, { n: 5, median: 120, p90: 240 });
+  assert.deepEqual(rep.overall.host, { n: 2, avg: 60, p90: 90 });
+  assert.deepEqual(rep.overall.bartender, { n: 5, avg: 138, p90: 240 });
   const flow = Object.fromEntries(rep.by_flow.map(s => [s.key, s]));
   assert.equal(flow.bartender.count, 3); assert.equal(flow.host.count, 2); assert.equal(flow.busser.count, 1);
   assert.equal(flow.busser.label, 'bar → busser');

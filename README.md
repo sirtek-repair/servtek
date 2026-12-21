@@ -46,7 +46,7 @@ Current mapping: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES a
 - **Timestamps** come from the Supabase database clock (`now()`), never a device.
 - **Live updates:** each screen checks in with Supabase every few seconds (that's also how the app knows a bar iPad is logged in, for COVERING). After any change, a Supabase Realtime ping makes other screens refresh immediately.
 - **Connection lost:** if check-ins fail, a red banner shows, sending/DONE/DISPATCH are disabled, and the last loaded list stays on screen. Sends carry a unique key, so a retry never creates a duplicate.
-- **Reports** (median, nearest-rank p90, by flow/section/side/hour block/person), and CSV export are computed in the manager's browser from the night's rows. A "night" runs 5 a.m. to 5 a.m. local time.
+- **Reports** (average, nearest-rank p90, by flow/section/side/hour block/person), and CSV export are computed in the manager's browser from the night's rows. A "night" runs 5 a.m. to 5 a.m. local time.
 
 ## Layout
 
