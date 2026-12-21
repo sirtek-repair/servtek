@@ -251,3 +251,5 @@ table.data tr.total td { font-weight: 700; background: #111114; }
 .settings-row .btn-big { margin: 0; }
 .btn-big.danger { border-color: var(--red); color: #fca5a5; }
 b.name { text-transform: none; font-weight: 600; color: var(--text); }
+.k-label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; margin: 14px 0 8px; }
+.overlay-box .settings-row { margin-bottom: 10px; }

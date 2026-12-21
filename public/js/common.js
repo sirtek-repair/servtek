@@ -104,12 +104,21 @@
       <p class="note">logged in as <b class="name">${ServTek.esc(me.display_name)}</b> · ${ServTek.esc(ServTek.DASH_LABEL[me.role] || '')}</p>
       <button type="button" class="btn-big" data-act="pin">change my pin</button>
       ${isMgr ? '<button type="button" class="btn-big" data-act="staff">staff</button>' : ''}
-      ${(me.dashboards || []).length > 1 ? '<button type="button" class="btn-big" data-act="dash">open another dashboard</button>' : ''}
+      ${(me.dashboards || []).length > 1 ? `<div class="k-label">switch dashboard</div><div class="settings-row">${me.dashboards.map(d =>
+        `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-switch="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}</div>` : ''}
       <button type="button" class="btn-big danger" data-act="logout">log out</button>
       <button type="button" class="btn-plain" data-act="close">close</button>
     </div>`;
     document.body.appendChild(el);
     el.onclick = async e => {
+      const sw = e.target.closest('[data-switch]')?.dataset.switch;
+      if (sw) {
+        if (sw === me.role) { el.remove(); return; }
+        el.remove();
+        if (sw === 'bartender') ServTek.openDashboardPicker(me, false, true);
+        else ServTek.switchTo(sw).catch(x => alert(x.message));
+        return;
+      }
       const a = e.target.closest('[data-act]')?.dataset.act; if (!a) return;
       if (a === 'close') el.remove();
       else if (a === 'pin') { el.remove(); ServTek.openChangePin(me); }
