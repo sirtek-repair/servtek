@@ -26,6 +26,7 @@
 </header>
 <nav class="mgr-nav" id="tabs">
   <button data-tab="live" class="active">Live<span class="badge hidden" id="late-badge"></span></button>
+  <button data-tab="send">Send</button>
   <button data-tab="report">Report</button>
   <button data-tab="recon">Reconcile<span class="badge hidden" id="recon-badge"></span></button>
   <button data-tab="requests">Requests</button>
@@ -37,6 +38,42 @@
     <input type="date" id="night">
     <button type="button" id="refresh">Refresh</button>
   </div>
+
+  <section id="tab-send" class="hidden">
+    <h2 class="label">send to</h2>
+    <div class="sides dest" id="send-dest">
+      <button type="button" data-dest="bartender">bartender<small>a drink</small></button>
+      <button type="button" data-dest="busser">busser<small>bar supplies</small></button>
+      <button type="button" data-dest="host">host<small>a table / seat</small></button>
+    </div>
+    <div id="send-side-wrap" class="hidden">
+      <h2 class="label">bar side</h2>
+      <div class="sides" id="send-sides"></div>
+    </div>
+    <div id="send-host-wrap" class="hidden">
+      <h2 class="label">section</h2>
+      <div class="sections" id="send-sections"></div>
+      <div id="send-seat-wrap" class="hidden">
+        <h2 class="label">table / seat</h2>
+        <div class="seats" id="send-seats"></div>
+      </div>
+    </div>
+    <div id="send-supplies-wrap" class="hidden">
+      <h2 class="label">supplies</h2>
+      <div class="supply-grid" id="send-supply-grid"></div>
+    </div>
+    <div id="send-text-wrap" class="hidden">
+      <h2 class="label" id="send-text-label">request</h2>
+      <div class="textrow">
+        <textarea id="msend-text" placeholder="type or tap mic" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
+        <button class="mic" id="msend-mic" type="button" aria-label="Dictate"><span class="dot"></span><span class="mic-label">mic</span></button>
+      </div>
+      <div class="type-line" id="msend-note"></div>
+      <div class="suggest hidden" id="msend-suggest"></div>
+      <div class="qty-row hidden" id="send-qty-row"><span>how many</span><div class="stepper" id="send-other-qty"></div></div>
+      <button class="send" id="msend" type="button">send</button>
+    </div>
+  </section>
 
   <section id="tab-live">
     <div class="presence" id="presence" style="padding:0 0 8px"></div>
@@ -82,6 +119,10 @@
 <script src="vendor/supabase.js"></script>
 <script src="js/common.js"></script>
 <script src="js/reports.js"></script>
+<script src="js/match.js"></script>
+<script src="js/speech.js"></script>
+<script src="js/compose.js"></script>
+<script src="js/manager-send.js"></script>
 <script src="js/manager.js"></script>
 </body>
 </html>

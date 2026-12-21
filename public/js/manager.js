@@ -20,8 +20,8 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['live', 'report', 'recon', 'requests', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
-    $('night-bar').classList.toggle('hidden', t === 'live' || t === 'settings');
+    for (const id of ['live', 'send', 'report', 'recon', 'requests', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    $('night-bar').classList.toggle('hidden', ['live', 'send', 'settings'].includes(t));
     history.replaceState(null, '', t === 'live' ? location.pathname : `#${t}`);
     loadTab();
   }
@@ -262,6 +262,8 @@
       else ServTek.switchTo(d).catch(x => flash(esc(x.message)));
     };
     window.ServTekShowTab = showTab;
+    window.ServTekConfig = () => config;
+    window.ServTekConnected = () => connected;
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
     ServTek.watchConfig(c => { config = c; renderLive(); });
@@ -269,7 +271,7 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
-    if (/^#(settings|report|recon|requests)$/.test(location.hash)) showTab(location.hash.slice(1));
+    if (/^#(settings|send|report|recon|requests)$/.test(location.hash)) showTab(location.hash.slice(1));
     reconData().then(r => {
       $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
     }).catch(() => {});

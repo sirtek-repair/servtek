@@ -6,7 +6,7 @@ Staff-only floor-service app. No guest screens and no guest data. Three request 
 - **Bartender → busser:** the bartender taps supplies (ice, oranges, Prosecco, …) with **+ / −** counts, or types/speaks something else; it shows on the busser's screen, labeled by side.
 - **Food runner → host:** the runner picks the section and the exact table / bar seat and types or speaks the request; the host taps **DISPATCH**, then **DONE**.
 
-Every screen can mark what it sent or received as DONE. The manager sees every flow live and can check anything off.
+Every screen can mark what it sent or received as DONE. The manager sees every flow live, can check anything off or nudge it, and can send to the bartender, busser or host from the **send** tab without switching dashboards. Managers can still open any individual dashboard from Settings.
 
 **How it runs:** the screens are a web app on **GitHub Pages**; data, logins and live updates are in **Supabase**. Staff open the GitHub Pages address in Safari and use **Share → Add to Home Screen**.
 
@@ -57,7 +57,7 @@ public/                 the web app (published to GitHub Pages)
   runner.html           section + table/seat + request → host
   bar.html              bartender iPad: drink queue (one per side) + supplies to the busser
   host.html             runner requests: DISPATCH, DONE
-  manager.html          live (all flows), report + CSV, reconcile, requests, staff + dashboard toggles
+  manager.html          live (all flows, nudge), send, report + CSV, reconcile, requests, settings (my pin, dashboards, staff)
   entry.html            old address; forwards to the right screen
   config/               editable config files
   js/                   screen code; compose.js = type-or-speak box; reports.js = report math; match.js = drink matching; speech.js = MIC
