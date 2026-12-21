@@ -41,6 +41,11 @@
     </div>
     <div class="type-line" id="req-note"></div>
     <div class="suggest hidden" id="req-suggest"></div>
+    <h2 class="label">who handles it</h2>
+    <div class="handler" id="handler">
+      <button type="button" data-handler="host" class="selected">host<small>sends it to the host</small></button>
+      <button type="button" data-handler="runner">I’ll handle it<small>just logs it</small></button>
+    </div>
     <button class="send" id="send" type="button">send to host</button>
     <h2 class="label">one tap</h2>
     <div class="presets">
@@ -51,7 +56,7 @@
   </div>
   <h2 class="label">my requests</h2>
   <ul class="reqs" id="mine"></ul>
-  <p class="hint" id="mine-empty">requests you send show here with a timer until they’re done.</p>
+  <p class="hint" id="mine-empty">requests you send or log show here with a timer. tap done when it’s taken care of.</p>
 </main>
 <div class="flash hidden" id="flash"></div>
 <script src="supabase-config.js"></script>

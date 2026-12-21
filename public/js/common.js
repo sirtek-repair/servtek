@@ -293,7 +293,7 @@
   ServTek.itemLabel = r => ((r.target_role === 'busser' || (r.quantity || 1) > 1) ? `${r.quantity || 1} × ` : '') + r.item_text;
   // Where it is for: section + seat for runner requests, the bar side otherwise.
   ServTek.where = r => {
-    if (r.target_role === 'host') {
+    if (r.target_role === 'host' || r.target_role === 'runner') {
       const sec = r.section_label || r.section || '';
       if (!r.seat) return sec;
       return /^\d+$/.test(r.seat) ? `${sec} ${r.seat}` : `${sec} · ${r.seat}`;
@@ -301,7 +301,7 @@
     if (r.target_role === 'busser' && !r.side) return 'bar';
     return r.side_label || r.side || '';
   };
-  ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser' };
+  ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser', runner: 'runner handled' };
 
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
   ServTek.rowHtml = (r, { done = true, dispatch = false, nudge = false, meta = '', connected = true, pending = false, flow = false } = {}) => {

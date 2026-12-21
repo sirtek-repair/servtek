@@ -290,3 +290,11 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .on-duty span b { font-size: 15px; }
 .on-duty span.off b { color: var(--muted); font-weight: 500; }
 .demo-link { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+/* runner: who handles it */
+.handler { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.handler button { min-height: 72px; background: var(--surface2); border: 2px solid var(--border); font-size: 16px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.handler button small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.handler button.selected { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.handler button.selected small { color: var(--accent-ink); opacity: .75; }
+.send.self { background: var(--surface2); color: var(--text); border: 2px solid var(--accent); }

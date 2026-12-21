@@ -48,7 +48,7 @@
   }
 
   // ---------- live: every flow, with DONE (and DISPATCH for runner → host) ----------
-  const FLOWS = [['busser', 'bar → busser (supplies)'], ['bartender', 'busser → bar (drinks)'], ['host', 'runner → host']];
+  const FLOWS = [['busser', 'bar → busser (supplies)'], ['bartender', 'busser → bar (drinks)'], ['host', 'runner → host'], ['runner', 'runner handling it themselves']];
   function renderLive() {
     if (!snap || !config) return;
     const late = snap.requests.filter(isLate);
@@ -128,7 +128,7 @@
         <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.avg)}</div><div class="s">average · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
       </div>
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. undone (cancelled) requests are left out.</p>
-      ${table('By flow', r.by_flow)}${table('By section (runner → host)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('By person', r.by_staff)}`;
+      ${table('By flow', r.by_flow)}${table('By section (runner requests)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('By person', r.by_staff)}`;
   }
 
   // ---------- requests + visit checks ----------

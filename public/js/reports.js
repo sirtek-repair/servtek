@@ -76,7 +76,7 @@
     return keys.map(k => map.get(k));
   }
 
-  const FLOWS = { bartender: 'busser → bar', busser: 'bar → busser', host: 'runner → host' };
+  const FLOWS = { bartender: 'busser → bar', busser: 'bar → busser', host: 'runner → host', runner: 'runner handled' };
   function report(nrows, c) {
     const flowOf = r => r.target_role || 'bartender';
     const withSection = nrows.filter(r => r.section);

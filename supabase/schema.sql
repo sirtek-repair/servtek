@@ -94,6 +94,7 @@ create index if not exists st_requests_created on st_requests (created_at);
 --   target_role 'bartender' : busser  → bar iPad of one side (drinks)
 --   target_role 'host'      : runner  → host (section requests)
 --   target_role 'busser'    : bartender → busser (bar supplies, with a quantity)
+--   target_role 'runner'    : runner logs a guest request and handles it themselves (tracked, nobody alerted)
 alter table st_requests add column if not exists target_role text not null default 'bartender';
 alter table st_requests add column if not exists quantity integer not null default 1;
 alter table st_requests alter column section drop not null;
@@ -102,7 +103,7 @@ alter table st_requests drop constraint if exists st_requests_item_type_check;
 alter table st_requests add constraint st_requests_item_type_check
   check (item_type in ('drink','food','napkins','utensils','check','other','supply'));
 alter table st_requests drop constraint if exists st_requests_target_role_check;
-alter table st_requests add constraint st_requests_target_role_check check (target_role in ('bartender','host','busser'));
+alter table st_requests add constraint st_requests_target_role_check check (target_role in ('bartender','host','busser','runner'));
 alter table st_requests drop constraint if exists st_requests_quantity_check;
 alter table st_requests add constraint st_requests_quantity_check check (quantity between 1 and 99);
 create index if not exists st_requests_target on st_requests (target_role, status);
@@ -355,6 +356,7 @@ drop function if exists st_create_request(text,text,text,text,text,text,int,text
 
 -- Busser → bartender (p_target 'bartender': a drink for one bar side, no section)
 -- Runner → host      (p_target 'host': a section request; p_side is that section's side, for reports)
+-- Runner, self       (p_target 'runner': same as host, but the runner handles it; only tracked)
 create or replace function st_create_request(p_token text, p_target text, p_section text, p_seat text, p_side text,
   p_item_type text, p_item_text text, p_quantity int default 1, p_transcript_raw text default null, p_client_key text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -366,8 +368,9 @@ begin
     if a.role not in ('busser','manager') then perform st_err('ST403', 'Only the busser sends drinks to the bar'); end if;
     if p_item_type <> 'drink' then perform st_err('ST400', 'Requests to the bar are drinks'); end if;
     sec := null; seat_ := null;
-  elsif p_target = 'host' then
-    if a.role not in ('runner','manager') then perform st_err('ST403', 'Only runners send requests to the host'); end if;
+  elsif p_target in ('host', 'runner') then
+    if p_target = 'host' and a.role not in ('runner','manager') then perform st_err('ST403', 'Only runners send requests to the host'); end if;
+    if p_target = 'runner' and a.role <> 'runner' then perform st_err('ST403', 'Only runners log requests they handle themselves'); end if;
     if sec is null or length(sec) > 40 then perform st_err('ST400', 'Pick a section'); end if;
     if length(seat_) > 20 then perform st_err('ST400', 'Seat name is too long'); end if;
     if p_item_type not in ('drink','food','napkins','utensils','check','other') then perform st_err('ST400', 'Unknown item type'); end if;
@@ -514,7 +517,7 @@ begin
   select * into a from st_auth(p_token, array['manager']);
   if p_to - p_from > interval '4 days' then perform st_err('ST400', 'Range too large'); end if;
   return (select coalesce(jsonb_agg(st_request_json(r) || jsonb_build_object(
-      'created_by_role', case r.target_role when 'bartender' then 'busser' when 'host' then 'runner' else 'bartender' end,
+      'created_by_role', case r.target_role when 'bartender' then 'busser' when 'host' then 'runner' when 'runner' then 'runner' else 'bartender' end,
       'dispatched_by_name', (select display_name from st_staff where id = r.dispatched_by),
       'completed_by_name', (select display_name from st_staff where id = r.completed_by),
       'cancelled_by_name', (select display_name from st_staff where id = r.cancelled_by),

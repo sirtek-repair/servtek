@@ -405,3 +405,21 @@ test('guest wi-fi: manager sets it, everyone logged in can show it', async () =>
   assert.equal((await env.mgr.call('st_wifi_save', { p_ssid: 'x'.repeat(33), p_password: '', p_security: 'WPA' })).code, 'ST400');
   assert.equal((await env.rpc('st_wifi', { p_token: 'nope' })).code, 'ST401');
 });
+
+test('runner logs a request they handle themselves: tracked, not sent to the host', async () => {
+  const r = (await runner.call('st_create_request', { p_target: 'runner', p_section: 'tables', p_seat: 'T7', p_side: 'left',
+    p_item_type: 'other', p_item_text: 'Extra ketchup', p_quantity: 1, p_transcript_raw: null, p_client_key: null })).body.request;
+  assert.equal(r.target_role, 'runner'); assert.equal(r.seat, 'T7');
+  assert.ok(ids(await queue(runner)).includes(r.id), 'in the runner’s own list');
+  assert.ok(!ids(await queue(host)).includes(r.id), 'host is not alerted');
+  assert.ok(ids(await queue(env.mgr)).includes(r.id), 'manager sees it');
+  assert.equal((await busser.call('st_create_request', { p_target: 'runner', p_section: 'tables', p_seat: 'T7', p_side: 'left',
+    p_item_type: 'other', p_item_text: 'x', p_quantity: 1, p_transcript_raw: null, p_client_key: null })).code, 'ST403');
+  assert.equal((await runner.call('st_create_request', { p_target: 'runner', p_section: null, p_seat: null, p_side: 'left',
+    p_item_type: 'other', p_item_text: 'x', p_quantity: 1, p_transcript_raw: null, p_client_key: null })).code, 'ST400', 'section required');
+  assert.equal((await host.call('st_dispatch', { p_id: r.id })).code, 'ST400', 'nothing to dispatch');
+  assert.equal((await runner.call('st_complete', { p_id: r.id })).status, 200, 'runner marks it done');
+  const from = new Date(Date.now() - 3600e3).toISOString(), to = new Date(Date.now() + 60e3).toISOString();
+  const row = (await env.mgr.call('st_requests_between', { p_from: from, p_to: to })).body.find(x => x.id === r.id);
+  assert.equal(row.created_by_role, 'runner'); assert.equal(row.completed_by_name, 'runner1');
+});
