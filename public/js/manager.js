@@ -20,8 +20,9 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['live', 'report', 'recon', 'requests', 'staff']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
-    $('night-bar').classList.toggle('hidden', t === 'live' || t === 'staff');
+    for (const id of ['live', 'report', 'recon', 'requests', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    $('night-bar').classList.toggle('hidden', t === 'live' || t === 'settings');
+    history.replaceState(null, '', t === 'live' ? location.pathname : `#${t}`);
     loadTab();
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
@@ -33,7 +34,7 @@
       if (tab === 'report') await loadReport();
       else if (tab === 'recon') await loadRecon();
       else if (tab === 'requests') await loadRequests();
-      else if (tab === 'staff') renderStaff(await ServTek.rpc('st_staff_list'));
+      else if (tab === 'settings') renderStaff(await ServTek.rpc('st_staff_list'));
     } catch (e) { flash(`Couldn’t load: ${esc(e.message)}`); }
   }
 
@@ -52,7 +53,7 @@
         ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected })).join('')}</ul>` : '<p class="note">none open.</p>');
     }).join('');
     $('presence').innerHTML = Object.entries(snap.presence || {}).map(([id, on]) =>
-      `<span class="${on ? '' : 'off'}">${esc(config.sides[id]?.label || id)}: ${on ? 'bartender on' : 'no bartender'}</span>`).join('');
+      `<span class="${on ? '' : 'off'}">${esc(config.sides[id]?.label || id)}: <b class="name">${esc(((snap.bartenders || {})[id] || []).join(', ') || (on ? 'bartender on' : 'no bartender'))}</b></span>`).join('');
   }
   setInterval(() => {
     if (!snap) return;
@@ -191,7 +192,7 @@
   function renderStaff(list) {
     $('staff').innerHTML = `
       <form class="staff-form" id="staff-new" autocomplete="off">
-        <h2 class="sec" style="margin-top:0">add a person</h2>
+        <h3 class="sub" style="margin-top:0">add a person</h3>
         <input name="display_name" placeholder="name shown on screens, e.g. Maria" required>
         <input name="pin" placeholder="pin (4–8 digits, managers 6–8)" inputmode="numeric" pattern="[0-9]{4,8}" required>
         <div class="full"><div class="k">dashboards they can open</div>${toggles(['busser'], false)}</div>
@@ -231,6 +232,16 @@
   (async function init() {
     const me = await ServTek.requirePage('manager');
     myId = me.id;
+    $('me-name').textContent = me.display_name;
+    $('set-pin').onclick = () => ServTek.openChangePin(me);
+    $('dash-row').innerHTML = ['busser', 'runner', 'host', 'bartender'].map(d =>
+      `<button type="button" class="btn-big" data-open="${d}">${ServTek.DASH_LABEL[d]}</button>`).join('');
+    $('dash-row').onclick = e => {
+      const d = e.target.closest('[data-open]')?.dataset.open; if (!d) return;
+      if (d === 'bartender') ServTek.openDashboardPicker(me, false, true);
+      else ServTek.switchTo(d).catch(x => flash(esc(x.message)));
+    };
+    window.ServTekShowTab = showTab;
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
     ServTek.watchConfig(c => { config = c; renderLive(); });
@@ -238,6 +249,7 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
+    if (/^#(settings|report|recon|requests)$/.test(location.hash)) showTab(location.hash.slice(1));
     reconData().then(r => {
       $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
     }).catch(() => {});

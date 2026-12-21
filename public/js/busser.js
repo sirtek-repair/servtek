@@ -9,9 +9,17 @@
 
   function renderSides() {
     $('sides').innerHTML = Object.entries(config.sides).map(([id, s]) =>
-      `<button type="button" data-side="${ServTek.esc(id)}" class="${id === side ? 'selected' : ''}">${ServTek.esc(s.label)}</button>`).join('');
+      `<button type="button" data-side="${ServTek.esc(id)}" class="${id === side ? 'selected' : ''}">${ServTek.esc(s.label)}<small>${ServTek.esc(barName(id))}</small></button>`).join('');
     $('send').disabled = !connected || sending;
     $('send').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : 'send to bartender';
+  }
+  // Who is on that bar right now (or which side is covering it).
+  function barName(id) {
+    if (!snap) return '';
+    const names = (snap.bartenders || {})[id] || [];
+    if (names.length) return names.join(', ');
+    const other = Object.keys(config.sides).find(x => x !== id && ((snap.bartenders || {})[x] || []).length);
+    return other ? `no bartender · ${config.sides[other].label.toLowerCase()} covering` : 'no bartender logged in';
   }
   function renderLists() {
     if (!snap) return;
@@ -66,7 +74,7 @@
     ServTek.connectLive({
       getConfig: () => config,
       onStatus: c => { connected = c; ServTek.renderConnBanner(c, 'sending and done are paused. nothing already sent is lost.'); renderSides(); renderLists(); },
-      onSnapshot: s => { snap = s; renderLists(); },
+      onSnapshot: s => { snap = s; renderLists(); renderSides(); },
     });
   })().catch(e => flash(`couldn’t load: ${ServTek.esc(e.message)}`, 'bad', 10000));
 })();

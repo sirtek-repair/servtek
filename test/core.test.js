@@ -276,22 +276,20 @@ test('logout ends the session; 20 wrong PINs in 5 minutes pause logins', async (
   assert.equal((await env.rpc('st_login', { p_pin: '3333', p_side: null })).status, 200, 'works again after 5 minutes');
 });
 
-test('anyone changes their own PIN; other devices are logged out; rules still apply', async () => {
+test('anyone changes their own PIN (no current PIN needed); other devices are logged out; rules still apply', async () => {
   const add = await env.mgr.call('st_staff_save', { p_id: null, p_display_name: 'Pat', p_dashboards: ['busser'], p_pin: '4040', p_active: true });
   assert.equal(add.status, 200);
   const a = await env.login('4040'), b = await env.login('4040');
-  const wrong = await a.call('st_change_pin', { p_current: '0000', p_new: '5050' });
-  assert.equal(wrong.code, 'ST401');
-  assert.equal((await a.call('st_change_pin', { p_current: '4040', p_new: '1111' })).code, 'ST400', 'PIN taken');
-  assert.equal((await a.call('st_change_pin', { p_current: '4040', p_new: '12' })).code, 'ST400');
-  assert.equal((await a.call('st_change_pin', { p_current: '4040', p_new: '5050' })).body.ok, true);
+  assert.equal((await a.call('st_change_pin', { p_new: '1111' })).code, 'ST400', 'PIN taken');
+  assert.equal((await a.call('st_change_pin', { p_new: '12' })).code, 'ST400');
+  assert.equal((await a.call('st_change_pin', { p_new: '5050' })).body.ok, true);
   assert.equal((await a.call('st_queue')).status, 200, 'this device stays logged in');
   assert.equal((await b.call('st_queue')).code, 'ST401', 'other devices logged out');
   assert.equal((await env.rpc('st_login', { p_pin: '4040', p_side: null })).code, 'ST401');
   assert.equal((await env.login('5050')).user.display_name, 'Pat');
-  // managers keep 6–8 digits
+  assert.equal((await env.rpc('st_change_pin', { p_token: 'nope', p_new: '6161' })).code, 'ST401', 'must be logged in');
   const m = await env.login('999999');
-  assert.equal((await m.call('st_change_pin', { p_current: '999999', p_new: '4321' })).code, 'ST400');
+  assert.equal((await m.call('st_change_pin', { p_new: '4321' })).code, 'ST400', 'manager PIN stays 6–8 digits');
 });
 
 test('accountability: manager sees who sent, dispatched, finished or undid each request', async () => {
@@ -318,4 +316,34 @@ test('nudge: manager only, recorded with who and how many times, shows on the re
   assert.ok(row.nudged_at); assert.equal(row.nudged_by_name, 'Manager One');
   await busser.call('st_complete', { p_id: sup.id });
   assert.equal((await env.mgr.call('st_nudge', { p_id: sup.id })).code, 'ST409', 'cannot nudge a finished request');
+});
+
+test('every screen gets who is bartending each side', async () => {
+  await restaff();
+  const snap = await queue(busser);
+  assert.deepEqual(snap.bartenders.window, ['barw']);
+  assert.deepEqual(snap.bartenders.left, ['barl']);
+  await unstaff('left');
+  assert.equal((await queue(env.mgr)).bartenders.left, undefined);
+  await restaff();
+});
+
+test('non-managers cannot see staff, change anyone’s access (their own included), or open the manager dashboard', async () => {
+  const me = busser.user.id;
+  for (const who of [busser, runner, host, barW]) {
+    assert.equal((await who.call('st_staff_list')).code, 'ST403');
+    assert.equal((await who.call('st_staff_save', { p_id: null, p_display_name: 'Sneaky', p_dashboards: ['manager'], p_pin: '246824', p_active: true })).code, 'ST403');
+    assert.equal((await who.call('st_staff_save', { p_id: who.user.id, p_display_name: 'Me', p_dashboards: ['busser', 'manager'], p_pin: null, p_active: true })).code, 'ST403', 'not even their own dashboards');
+    assert.equal((await who.call('st_staff_save', { p_id: me, p_display_name: 'x', p_dashboards: ['busser'], p_pin: '7070', p_active: false })).code, 'ST403');
+    assert.equal((await who.call('st_switch', { p_role: 'manager', p_side: null })).code, 'ST403');
+    assert.equal((await who.call('st_requests_between', { p_from: '2026-01-01T00:00:00Z', p_to: '2026-01-02T00:00:00Z' })).code, 'ST403');
+  }
+  const { rows } = await env.db.query(`select count(*) n from st_staff where display_name in ('Sneaky', 'Me', 'x')`);
+  assert.equal(Number(rows[0].n), 0);
+  // a manager working another dashboard can't manage staff until they switch back to manager
+  const m = await env.login('999999');
+  await m.call('st_switch', { p_role: 'busser', p_side: null });
+  assert.equal((await m.call('st_staff_list')).code, 'ST403');
+  await m.call('st_switch', { p_role: 'manager', p_side: null });
+  assert.equal((await m.call('st_staff_list')).status, 200);
 });

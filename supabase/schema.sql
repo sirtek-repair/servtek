@@ -181,6 +181,17 @@ language sql stable security definer set search_path = public as $$
     and ss.expires_at > now() and ss.last_seen > now() - interval '20 seconds';
 $$;
 
+-- Who is on each bar side right now: {"window": ["Alex"], "left": ["Sam"]} (same 20-second rule as staffed sides).
+create or replace function st_bartenders_by_side() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(side, names), '{}') from (
+    select ss.side, jsonb_agg(distinct s.display_name) as names
+    from st_sessions ss join st_staff s on s.id = ss.staff_id
+    where ss.role = 'bartender' and s.active and ss.side is not null and ss.ended_at is null
+      and ss.expires_at > now() and ss.last_seen > now() - interval '20 seconds'
+    group by ss.side) q;
+$$;
+
 -- ---------- login ----------
 create or replace function st_allowed_dashboards(d text[]) returns text[]
 language sql immutable as $$
@@ -314,7 +325,7 @@ begin
   end if;
 
   return jsonb_build_object('type', 'snapshot', 'server_now', now(), 'requests', reqs,
-    'staffed_sides', to_jsonb(staffed), 'side', a.side, 'covering_sides', to_jsonb(covering),
+    'staffed_sides', to_jsonb(staffed), 'bartenders', st_bartenders_by_side(), 'side', a.side, 'covering_sides', to_jsonb(covering),
     'overdue_minutes', st_setting_int('overdue_minutes', 3));
 end $$;
 
@@ -598,20 +609,14 @@ end $$;
 
 drop function if exists st_sessions_list(text);
 
--- Anyone changes their own PIN (current PIN required). Logs out their other devices.
-create or replace function st_change_pin(p_token text, p_current text, p_new text) returns jsonb
+-- Anyone changes their own PIN from their logged-in device. Logs out their other devices.
+drop function if exists st_change_pin(text,text,text);
+create or replace function st_change_pin(p_token text, p_new text) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare a record; s st_staff; pin text := trim(coalesce(p_new, ''));
 begin
   select * into a from st_auth(p_token);
-  if (select count(*) from st_login_failures where username = st_client_key() and failed_at > now() - interval '5 minutes') >= 20 then
-    perform st_err('ST429', 'Too many wrong PINs. Wait 5 minutes.');
-  end if;
   select * into s from st_staff where id = a.staff_id;
-  if s.pin_hash <> crypt(trim(coalesce(p_current, '')), s.pin_hash) then
-    insert into st_login_failures (username) values (st_client_key());
-    return jsonb_build_object('error', 'ST401', 'message', 'Current PIN is wrong');
-  end if;
   perform st_check_pin(pin, 'manager' = any (s.dashboards), s.id);
   update st_staff set pin_hash = crypt(pin, gen_salt('bf')), pin_key = st_pin_key(pin) where id = s.id;
   update st_sessions set ended_at = now() where staff_id = s.id and ended_at is null and token <> p_token;
@@ -642,7 +647,7 @@ do $$ begin
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
       st_cancel(text,bigint), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_toast_counts(text,date), st_set_toast_count(text,date,text,text,int), st_staff_list(text),
-      st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text,text), st_nudge(text,bigint) to anon, authenticated';
+      st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint) to anon, authenticated';
   end if;
 end $$;
 -- st_bootstrap_manager stays callable only from the SQL editor (database owner).

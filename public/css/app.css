@@ -67,7 +67,8 @@ main { padding: 14px 14px 110px; max-width: 1100px; margin: 0 auto; }
 .sections, .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sections button, .sides button { min-height: 78px; background: var(--surface2); border: 2px solid var(--border); font-size: 15px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px; }
 .sides button { min-height: 92px; font-size: 17px; letter-spacing: .02em; }
-.sections button small { font-size: 11px; font-weight: 400; color: var(--soft); margin-top: 3px; }
+.sections button small, .sides button small { font-size: 12px; font-weight: 500; color: var(--soft); margin-top: 4px; text-transform: none; letter-spacing: 0; }
+.sides button.selected small { color: #2a2112; }
 .sections button.selected, .sides button.selected, .seats button.selected { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .sections button.selected small { color: #2a2112; }
 .sections button:last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -244,3 +245,9 @@ table.data tr.total td { font-weight: 700; background: #111114; }
 .nudge-item small { display: block; font-size: 14px; font-weight: 500; text-transform: lowercase; }
 .nudge-box .btn-primary { margin-top: 14px; background: #000; color: var(--amber); }
 @keyframes nudgein { from { transform: scale(.9); opacity: 0; } }
+
+/* settings */
+.settings-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.settings-row .btn-big { margin: 0; }
+.btn-big.danger { border-color: var(--red); color: #fca5a5; }
+b.name { text-transform: none; font-weight: 600; color: var(--text); }

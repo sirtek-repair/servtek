@@ -23,14 +23,13 @@
   <h1 class="page-title">manager</h1>
   <span class="who" id="who"></span>
   <span class="dash-slot"></span>
-  <button class="logout" type="button" onclick="ServTek.logout()">log out</button>
 </header>
 <nav class="mgr-nav" id="tabs">
   <button data-tab="live" class="active">Live<span class="badge hidden" id="late-badge"></span></button>
   <button data-tab="report">Report</button>
   <button data-tab="recon">Reconcile<span class="badge hidden" id="recon-badge"></span></button>
   <button data-tab="requests">Requests</button>
-  <button data-tab="staff">Staff</button>
+  <button data-tab="settings">Settings</button>
 </nav>
 <main>
   <div class="toolbar hidden" id="night-bar">
@@ -64,7 +63,17 @@
     <p class="note">Every request for the night, newest first. "Heard" shows the raw voice transcript when it differs from what was sent. "Server visited in 5 min?" is optional.</p>
     <div id="requests"></div>
   </section>
-  <section id="tab-staff" class="hidden">
+  <section id="tab-settings" class="hidden">
+    <h2 class="sec">my account</h2>
+    <p class="note">logged in as <b class="name" id="me-name"></b></p>
+    <div class="settings-row">
+      <button type="button" class="btn-big" id="set-pin">change my pin</button>
+      <button type="button" class="btn-big danger" onclick="ServTek.logout()">log out</button>
+    </div>
+    <h2 class="sec">open a dashboard</h2>
+    <p class="note">managers can open and use every dashboard. on a dashboard you act as that role; switch back from the dashboards button.</p>
+    <div class="settings-row" id="dash-row"></div>
+    <h2 class="sec">staff</h2>
     <div id="staff"></div>
   </section>
 </main>

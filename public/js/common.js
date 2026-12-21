@@ -88,11 +88,37 @@
   function mountSwitcher(me) {
     const slot = document.querySelector('.dash-slot');
     if (!slot) return;
-    slot.innerHTML = `<button type="button" class="pin-btn">my pin</button>` + ((me.dashboards || []).length > 1
-      ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '');
-    slot.querySelector('.pin-btn').onclick = () => ServTek.openChangePin(me);
+    const onManager = me.role === 'manager';
+    slot.innerHTML = ((me.dashboards || []).length > 1
+      ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '')
+      + `<button type="button" class="pin-btn">settings</button>`;
+    slot.querySelector('.pin-btn').onclick = () => (onManager && window.ServTekShowTab ? window.ServTekShowTab('settings') : ServTek.openSettings(me));
     const d = slot.querySelector('.dash-btn'); if (d) d.onclick = () => ServTek.openDashboardPicker(me, false);
   }
+  // Settings (floor screens): my pin, log out; managers also get staff and every dashboard.
+  ServTek.openSettings = function (me) {
+    const el = document.createElement('div'); el.className = 'overlay'; el.id = 'settings';
+    const isMgr = (me.dashboards || []).includes('manager');
+    el.innerHTML = `<div class="overlay-box">
+      <h2>settings</h2>
+      <p class="note">logged in as <b class="name">${ServTek.esc(me.display_name)}</b> · ${ServTek.esc(ServTek.DASH_LABEL[me.role] || '')}</p>
+      <button type="button" class="btn-big" data-act="pin">change my pin</button>
+      ${isMgr ? '<button type="button" class="btn-big" data-act="staff">staff</button>' : ''}
+      ${(me.dashboards || []).length > 1 ? '<button type="button" class="btn-big" data-act="dash">open another dashboard</button>' : ''}
+      <button type="button" class="btn-big danger" data-act="logout">log out</button>
+      <button type="button" class="btn-plain" data-act="close">close</button>
+    </div>`;
+    document.body.appendChild(el);
+    el.onclick = async e => {
+      const a = e.target.closest('[data-act]')?.dataset.act; if (!a) return;
+      if (a === 'close') el.remove();
+      else if (a === 'pin') { el.remove(); ServTek.openChangePin(me); }
+      else if (a === 'dash') { el.remove(); ServTek.openDashboardPicker(me, false); }
+      else if (a === 'logout') ServTek.logout();
+      else if (a === 'staff') { try { await ServTek.rpc('st_switch', { p_role: 'manager', p_side: null }); location.href = 'manager.html#settings'; } catch (x) { alert(x.message); } }
+    };
+  };
+
   // Change my PIN: current PIN, then the new one twice. Other devices with this login are logged out.
   ServTek.openChangePin = function (me) {
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'pin-picker';
@@ -100,7 +126,6 @@
     el.innerHTML = `<form class="overlay-box pin-form" autocomplete="off">
       <h2>change my pin</h2>
       <p class="note">${ServTek.esc(me.display_name)} · ${min}–8 digits. your pin is how ServTek knows who sent and finished each request, so don’t share it.</p>
-      <input name="cur" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="current pin" required>
       <input name="new1" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="new pin" required>
       <input name="new2" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="new pin again" required>
       <div class="error" data-err></div>
@@ -114,15 +139,15 @@
       e.preventDefault(); err.textContent = '';
       if (f.new1.value !== f.new2.value) { err.textContent = 'the new pins don’t match'; return; }
       try {
-        await ServTek.rpc('st_change_pin', { p_current: f.cur.value, p_new: f.new1.value });
+        await ServTek.rpc('st_change_pin', { p_new: f.new1.value });
         f.innerHTML = '<h2>pin changed</h2><p class="note">use the new pin next time you log in. other devices using your login were logged out.</p><button type="button" class="btn-primary" data-close>ok</button>';
         f.querySelector('[data-close]').onclick = () => el.remove();
       } catch (x) { err.textContent = x.network ? 'no connection' : x.message; }
     };
-    f.cur.focus();
+    f.new1.focus();
   };
   // Full-screen picker: one big button per dashboard; bartender then asks for the bar side.
-  ServTek.openDashboardPicker = async function (me, required) {
+  ServTek.openDashboardPicker = async function (me, required, startAtSide) {
     const config = await ServTek.loadConfig().catch(() => null);
     let el = document.getElementById('dash-picker');
     if (!el) { el = document.createElement('div'); el.id = 'dash-picker'; el.className = 'overlay'; document.body.appendChild(el); }
@@ -138,7 +163,7 @@
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}
       </div>`;
     };
-    draw(false);
+    draw(!!startAtSide);
     el.onclick = async e => {
       const t = e.target.closest('button'); if (!t) return;
       try {
