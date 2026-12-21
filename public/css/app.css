@@ -194,3 +194,13 @@ table.data tr.total td { font-weight: 900; background: #101014; }
 .visit button { background: var(--surface2); border: 2px solid var(--line); padding: 8px 12px; font-weight: 800; font-size: 15px; }
 .visit button.on { background: var(--accent); color: #000; border-color: var(--accent); }
 h2.sec { font-size: 18px; margin: 18px 0 8px; }
+
+/* busser: my open requests */
+.mine-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
+.mine-row .main { flex: 1; min-width: 0; }
+.mine-row .item { font-size: 19px; font-weight: 800; word-break: break-word; }
+.mine-row .meta { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.mine-row .time { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.mine-row.late { background: var(--late); border-color: #fff; }
+.mine-row.late .meta { color: #fff; }
+main { padding-bottom: 96px; }

@@ -59,7 +59,7 @@
   }
   setInterval(() => {
     if (!snap) return;
-    document.querySelectorAll('#tab-live .time').forEach(t => { t.textContent = ServTek.elapsed(t.dataset.created); });
+    document.querySelectorAll('#tab-live .time, #tab-requests .time').forEach(t => { t.textContent = ServTek.elapsed(t.dataset.created); });
     const lateNow = snap.requests.filter(isLate).length;
     if (String(lateNow) !== $('late-badge').textContent.split(' ')[0] && (lateNow || !$('late-badge').classList.contains('hidden'))) renderLive();
   }, 1000);
@@ -133,7 +133,9 @@
         <span class="item">${esc(r.item_text)}</span>
         <span class="meta">${localHM(r.created_at)} · ${esc(r.section_label)} · ${esc(r.side_label)} · by ${esc(r.created_by_name)}</span>
         <span class="st">${esc(r.status)}</span>
-        <span class="meta">host ${dur(r.host_response_sec)} · bar ${dur(r.bartender_completion_sec)}</span>
+        ${['open', 'escalated', 'dispatched'].includes(r.status)
+          ? `<span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>`
+          : `<span class="meta">host ${dur(r.host_response_sec)} · bar ${dur(r.bartender_completion_sec)}</span>`}
         ${visit}${heard}
       </div>`;
     }).join('') : '<p class="note">No requests for this night.</p>';
@@ -166,7 +168,9 @@
       },
       onSnapshot: async s => {
         if (snap && s.config_version !== snap.config_version) { try { config = await ServTek.api('/config'); } catch {} }
+        const before = snap ? snap.requests.map(r => r.id + r.status).join() : null;
         snap = s; renderLive();
+        if (tab === 'requests' && before !== s.requests.map(r => r.id + r.status).join()) loadRequests().catch(() => {});
       },
     });
   })().catch(e => flash(`Couldn’t load: ${esc(e.message)}`, 'bad', 10000));

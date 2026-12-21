@@ -60,7 +60,7 @@ test/                   API + drink-matching tests
 ```
 
 ## Status
-Built: login, busser/runner entry, bartender queue, host dispatch, manager screen (live escalations, report with median/p90 by section, side, hour block and busser/runner, CSV export, Toast reconciliation, request review with "server visited in 5 min?"), escalation, COVERING, connection-lost handling, paper fallback sheet.
+Built: login, busser/runner entry (with "My open requests" live timers), bartender queue, host dispatch, manager screen (live escalations, report with median/p90 by section, side, hour block and busser/runner, CSV export, Toast reconciliation, request review with "server visited in 5 min?"), escalation, COVERING, connection-lost handling, paper fallback sheet.
 Next: the full simulated party on the real iPads and Wi-Fi before beta sign-off.
 
 A "night" runs from 5 a.m. to 5 a.m. local time (`night_rollover_hour`, `timezone` in the config), so requests after midnight count toward the night they belong to. p90 is nearest-rank.

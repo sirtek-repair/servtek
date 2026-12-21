@@ -178,3 +178,19 @@ test('host DISPATCH: records server time once, stops escalation, stays listed un
   assert.equal((await host.post(`/requests/${r.id}/dispatch`)).status, 409);
   s.close();
 });
+
+test('busser/runner live view: only their own open requests, gone after DONE', async () => {
+  const busser = await login(base, 'busser1');
+  const runner = await login(base, 'runner1');
+  const mine = (await busser.post('/requests', { section: 'window_bar', item_type: 'drink', item_text: 'Mine' })).body.request;
+  const theirs = (await runner.post('/requests', { section: 'window_bar', item_type: 'drink', item_text: 'Theirs' })).body.request;
+  const s = await stream(base, busser.cookie);
+  const snap = await s.next(x => x.requests.some(r => r.id === mine.id));
+  assert.ok(!snap.requests.some(r => r.id === theirs.id), 'no other staff requests');
+  assert.ok(snap.requests.every(r => r.created_by === snap.requests[0].created_by));
+  assert.ok(snap.requests.find(r => r.id === mine.id).created_at, 'has created_at for the timer');
+  const mgr = await login(base, 'mgr');
+  await mgr.post(`/requests/${mine.id}/done`);
+  assert.ok(await s.next(x => !x.requests.some(r => r.id === mine.id)));
+  s.close();
+});

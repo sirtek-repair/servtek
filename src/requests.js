@@ -98,7 +98,7 @@ function listActive() {
   return rows.map(r => ({
     id: r.id, created_at: r.created_at, section: r.section, section_label: sectionLabel[r.section] || r.section,
     side: r.side, side_label: c.sides[r.side]?.label || r.side, side_overridden: !!r.side_overridden,
-    item_type: r.item_type, item_text: r.item_text, created_by_name: r.created_by_name,
+    item_type: r.item_type, item_text: r.item_text, created_by: r.created_by, created_by_name: r.created_by_name,
     dispatched_at: r.dispatched_at, escalated_at: r.escalated_at, status: r.status,
     overdue: t - Date.parse(r.created_at) > overdueMs,
   }));

@@ -39,7 +39,8 @@ function snapshotFor(user, active) {
     return { ...base, side: own, covering_sides: covering, requests };
   }
   if (user.role === 'host' || user.role === 'manager') return { ...base, requests: active };
-  return { ...base, requests: [] }; // busser/runner: entry screen only needs connection + config
+  // busser/runner: only the requests they sent, so they can see how long each has been waiting
+  return { ...base, requests: active.filter(r => r.created_by === user.id) };
 }
 
 function configVersion() {

@@ -71,6 +71,28 @@
 
   function render() { renderSections(); renderSide(); renderLock(); renderType(); }
 
+  // ---------- my open requests (live timers) ----------
+  let mine = [];
+  const overdueMs = () => (S.config?.overdue_minutes || 3) * 60000;
+  function renderMine() {
+    $('mine').innerHTML = mine.length ? mine.map(r => {
+      const late = ServTek.ageMs(r.created_at) > overdueMs();
+      return `<div class="mine-row ${late ? 'late' : ''}">
+        <div class="main"><div class="item">${ServTek.esc(r.item_text)}</div>
+          <div class="meta">${ServTek.esc(r.section_label)} · ${ServTek.esc(r.side_label)} · ${r.dispatched_at ? 'dispatched' : 'waiting'}${late ? ' · <b>LATE</b>' : ''}</div></div>
+        <div class="time" data-created="${ServTek.esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</div>
+      </div>`;
+    }).join('') : '<p class="hint">Nothing waiting. Requests you send show here with a timer until the bartender taps DONE.</p>';
+  }
+  setInterval(() => {
+    let crossed = false;
+    document.querySelectorAll('#mine .mine-row').forEach(el => {
+      const t = el.querySelector('.time'); t.textContent = ServTek.elapsed(t.dataset.created);
+      if (!el.classList.contains('late') && ServTek.ageMs(t.dataset.created) > overdueMs()) crossed = true;
+    });
+    if (crossed) renderMine();
+  }, 1000);
+
   // ---------- flash messages ----------
   function flash(kind, html, action, ms) {
     const el = $('flash');
@@ -212,6 +234,7 @@
       onSnapshot: snap => {
         if (configVersion && snap.config_version !== configVersion) loadConfig().catch(() => {});
         configVersion = snap.config_version;
+        mine = snap.requests || []; renderMine();
       },
     });
   })().catch(e => flash('bad', `Couldn’t load: ${ServTek.esc(e.message)}`));
