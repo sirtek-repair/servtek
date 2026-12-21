@@ -92,6 +92,7 @@
     const slot = document.querySelector('.dash-slot');
     if (!slot) return;
     const onManager = me.role === 'manager';
+    if (onManager) { slot.innerHTML = ''; return; } // manager dashboard: everything is in its settings tab
     slot.innerHTML = (me.dashboards || []).length > 1
       ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '';
     // Tapping your name opens settings (my pin, log out, dashboards; staff for managers).
