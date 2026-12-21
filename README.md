@@ -52,14 +52,14 @@ src/auth.js             PIN login, signed session cookie, roles
 src/requests.js         request lifecycle
 src/live.js             SSE hub, bartender presence → COVERING
 src/fallback-sheet.js   printable paper sheet at /fallback-sheet
-public/                 login, entry (busser/runner), bar (bartender iPad), js/css
+public/                 login, entry (busser/runner), bar (bartender iPad), host (dispatch), js/css
 scripts/                user management, demo seed
 test/                   API + drink-matching tests
 ```
 
 ## Status
-Built: login, busser/runner entry, bartender queue, escalation, COVERING, connection-lost handling, paper fallback sheet.
-Next: host dispatch screen, manager screen (escalations, report, CSV, reconciliation, visit check).
+Built: login, busser/runner entry, bartender queue, host dispatch, escalation, COVERING, connection-lost handling, paper fallback sheet.
+Next: manager screen (escalations, report, CSV, reconciliation, visit check). Until then, managers land on host dispatch.
 
 ## Open questions for the owner (before beta)
 - Real name of the non-window bar side (placeholder: LEFT SIDE).

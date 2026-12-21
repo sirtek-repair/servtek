@@ -116,3 +116,35 @@ body.bar { font-size: 22px; }
   .row .time { font-size: 30px; min-width: 0; }
   .row .done { width: 100%; min-height: 80px; }
 }
+
+/* ---------- host dispatch ---------- */
+body.host { font-size: 20px; }
+.host-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; background: #000; border-bottom: 3px solid #fff; position: sticky; top: 0; z-index: 5; }
+.host-head h1 { margin: 0; font-size: 32px; font-weight: 900; }
+.host-head .counts { font-size: 20px; font-weight: 800; color: var(--accent); }
+.host-head .counts .late { color: var(--late); }
+.host-head .right { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 15px; }
+.presence { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 0; }
+.presence span { padding: 4px 10px; border-radius: 8px; font-size: 15px; font-weight: 800; background: var(--surface2); color: var(--muted); }
+.presence span.off { background: var(--warn); color: #000; }
+.hrow { display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: #111; border: 3px solid #555; border-radius: 16px; min-height: 96px; }
+.hrow .main { flex: 1; min-width: 0; }
+.hrow .item { font-size: 30px; font-weight: 900; line-height: 1.1; word-break: break-word; }
+.hrow .meta { margin-top: 4px; font-size: 19px; font-weight: 700; color: #ddd; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.hrow .meta .side { color: var(--accent); }
+.hrow .time { font-size: 32px; font-weight: 900; font-variant-numeric: tabular-nums; min-width: 90px; text-align: right; }
+.hrow .dispatch { flex: none; width: 190px; min-height: 80px; background: var(--accent); color: #000; font-size: 26px; font-weight: 900; border: 3px solid #000; }
+.hrow .sent { flex: none; width: 190px; text-align: center; font-size: 18px; font-weight: 800; color: var(--ok); }
+.hrow .tag { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 16px; font-weight: 900; }
+.hrow .tag.late { background: #fff; color: var(--late); }
+.hrow .tag.sent { background: var(--ok); color: var(--ok-ink); }
+.hrow.late { background: var(--late); border-color: #fff; color: #fff; }
+.hrow.late .meta, .hrow.late .meta .side { color: #fff; }
+.hrow.dispatched { opacity: .6; border-style: dashed; }
+.hrow.pending { opacity: .4; }
+@media (max-width: 600px) {
+  .hrow { flex-wrap: wrap; }
+  .hrow .item { font-size: 24px; }
+  .hrow .time { font-size: 24px; min-width: 0; }
+  .hrow .dispatch, .hrow .sent { width: 100%; }
+}

@@ -152,3 +152,29 @@ test('editing the config file remaps sections without a restart; a broken edit k
   fs.writeFileSync(file, orig);
   fs.utimesSync(file, new Date(), new Date(Date.now() + 6000));
 });
+
+test('host DISPATCH: records server time once, stops escalation, stays listed until DONE', async () => {
+  const busser = await login(base, 'busser1');
+  const host = await login(base, 'host1');
+  const r = (await busser.post('/requests', { section: 'window_tables', item_type: 'drink', item_text: 'Water' })).body.request;
+  const before = Date.now();
+  const d1 = await host.post(`/requests/${r.id}/dispatch`);
+  assert.equal(d1.status, 200);
+  assert.ok(Math.abs(Date.parse(d1.body.request.dispatched_at) - before) < 2000);
+  const d2 = await host.post(`/requests/${r.id}/dispatch`);
+  assert.equal(d2.body.request.dispatched_at, d1.body.request.dispatched_at, 'second tap keeps the first time');
+  // Aged past 3 min but dispatched: not escalated.
+  env.db.prepare('UPDATE requests SET created_at=? WHERE id=?').run(new Date(Date.now() - 4 * 60000).toISOString(), r.id);
+  env.sweep();
+  const s = await stream(base, host.cookie);
+  const snap = await s.next(x => x.requests.some(q => q.id === r.id));
+  assert.equal(snap.requests.find(q => q.id === r.id).status, 'dispatched');
+  // Busser and bartender cannot dispatch.
+  assert.equal((await busser.post(`/requests/${r.id}/dispatch`)).status, 403);
+  // DONE removes it from the host list.
+  const barW = await login(base, 'barW', 'window');
+  await barW.post(`/requests/${r.id}/done`);
+  assert.ok(await s.next(x => !x.requests.some(q => q.id === r.id)));
+  assert.equal((await host.post(`/requests/${r.id}/dispatch`)).status, 409);
+  s.close();
+});

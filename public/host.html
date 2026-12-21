@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<title>ServTek · Host</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="host">
+<div id="conn-banner" class="conn-banner hidden"></div>
+<header class="host-head">
+  <h1>Host dispatch</h1>
+  <span class="counts" id="counts"></span>
+  <div class="right"><span id="who"></span><button class="logout" style="background:#222;padding:8px 12px" onclick="ServTek.logout()">Log out</button></div>
+</header>
+<div class="presence" id="presence"></div>
+<ul class="queue" id="queue"></ul>
+<div class="empty hidden" id="empty">No open requests</div>
+<div class="flash hidden" id="flash"></div>
+<script src="/js/common.js"></script>
+<script src="/js/host.js"></script>
+</body>
+</html>

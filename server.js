@@ -23,6 +23,9 @@ const page = (file, roles) => (req, res) => {
 app.get('/', (req, res) => req.user ? res.redirect(HOME[req.user.role]) : res.sendFile(path.join(__dirname, 'public', 'login.html')));
 app.get('/entry', page('entry.html', ['busser', 'runner', 'manager']));
 app.get('/bar', page('bar.html', ['bartender']));
+app.get('/host', page('host.html', ['host', 'manager']));
+// Until the manager screen is built, managers land on host dispatch (they see everything there).
+app.get('/manager', page('host.html', ['manager']));
 app.get('/fallback-sheet', require('./src/fallback-sheet'));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: 0 }));
 
