@@ -18,7 +18,7 @@
 
   // ---------- tabs ----------
   // Top tabs: live, send, admin (report / requests / staff), settings.
-  const ADMIN = ['report', 'requests', 'staff'];
+  const ADMIN = ['report', 'requests', 'staff', 'wifi'];
   let lastAdmin = 'report';
   function showTab(t) {
     if (t === 'admin') t = lastAdmin;
@@ -28,7 +28,7 @@
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === top));
     document.querySelectorAll('#admin-nav [data-sub]').forEach(b => b.classList.toggle('active', b.dataset.sub === t));
     $('admin-nav').classList.toggle('hidden', top !== 'admin');
-    for (const id of ['live', 'send', 'report', 'requests', 'staff', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    for (const id of ['live', 'send', 'report', 'requests', 'staff', 'wifi', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
     $('night-bar').classList.toggle('hidden', !['report', 'requests'].includes(t));
     history.replaceState(null, '', t === 'live' ? location.pathname : `#${t}`);
     loadTab();
@@ -254,7 +254,7 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
-    if (/^#(settings|send|admin|report|requests|staff)$/.test(location.hash)) showTab(location.hash.slice(1));
+    if (/^#(settings|send|admin|report|requests|staff|wifi)$/.test(location.hash)) showTab(location.hash.slice(1));
     ServTek.connectLive({
       getConfig: () => config,
       onStatus: c => {

@@ -36,6 +36,7 @@
     <button type="button" data-sub="report">report</button>
     <button type="button" data-sub="requests">requests</button>
     <button type="button" data-sub="staff">staff</button>
+    <button type="button" data-sub="wifi">wi-fi</button>
   </div>
   <div class="toolbar hidden" id="night-bar">
     <label for="night" style="color:var(--muted);font-weight:700">Night</label>
@@ -106,8 +107,10 @@
       <button type="button" class="btn-small" id="set-pin">change my pin</button>
       <button type="button" class="btn-small danger" onclick="ServTek.logout()">log out</button>
     </div>
+  </section>
+  <section id="tab-wifi" class="hidden">
     <h2 class="sec">guest wi-fi</h2>
-    <p class="note">the wi-fi button shows guests a code to scan with their phone camera, which joins them to this network.</p>
+    <p class="note">only managers can change this. the wi-fi button on every screen shows guests a code to scan with their phone camera, which joins them to this network.</p>
     <form id="wifi-form" class="wifi-form" autocomplete="off">
       <input name="ssid" placeholder="network name" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       <input name="password" placeholder="password (blank if open)" maxlength="63" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">

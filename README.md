@@ -82,4 +82,4 @@ PIN **demo** (or tap **try the demo** on the login screen). It opens every dashb
 
 ## Guest wi-fi
 
-A manager saves the guest network in **settings → guest wi-fi**. Every screen then has a **wi-fi** button that shows guests a QR code; scanning it with the phone camera joins the network (iPhone and Android).
+A manager saves the guest network in **admin → wi-fi** (only managers can change it). Every screen then has a **wi-fi** button that shows guests a QR code; scanning it with the phone camera joins the network (iPhone and Android).

@@ -5,7 +5,7 @@
   --text: #fafafa; --muted: #71717a; --soft: #a1a1aa;
   --accent: #bb9754; --accent-ink: #0c0c0e; /* ServTek brand gold */
   --green: #10b981; --green-ink: #04140e;
-  --amber: #fbbf24; --red: #ef4444; --purple: #a78bfa; --orange: #f59e0b;
+  --amber: #7C9AB0; --red: #ef4444; --purple: #a78bfa; --orange: #7C9AB0;
   --radius: 12px; --tap: 60px;
   --line: var(--border);
 }
@@ -234,7 +234,7 @@ table.data tr.total td { font-weight: 700; background: #111114; }
 .act-nudge { background: var(--amber); color: #000; }
 .tag.nudge { background: var(--amber); color: #000; }
 .req.nudged { box-shadow: 0 0 0 3px var(--amber); animation: nudgepulse 1.2s ease-in-out 6; }
-@keyframes nudgepulse { 50% { box-shadow: 0 0 0 8px #fbbf2455; } }
+@keyframes nudgepulse { 50% { box-shadow: 0 0 0 8px #7C9AB055; } }
 .nudge-banner { position: fixed; inset: 0; z-index: 40; background: #000b; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .nudge-box { width: 100%; max-width: 520px; background: var(--amber); color: #000; border-radius: 18px; padding: 22px; animation: nudgein .25s ease-out; }
 .nudge-title { font-family: Georgia, 'Times New Roman', serif; font-size: 26px; margin-bottom: 12px; }

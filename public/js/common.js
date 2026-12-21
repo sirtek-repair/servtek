@@ -132,7 +132,7 @@
     const box = el.querySelector('.overlay-box');
     if (!w || !w.ssid) {
       const isMgr = (me.dashboards || []).includes('manager');
-      box.innerHTML = `<h2>guest wi-fi</h2><p class="note">${isMgr ? 'add the guest network in settings first.' : 'no guest wi-fi saved yet — ask a manager to add it.'}</p><button type="button" class="btn-plain" data-act="close">close</button>`;
+      box.innerHTML = `<h2>guest wi-fi</h2><p class="note">${isMgr ? 'add the guest network in admin → wi-fi first.' : 'no guest wi-fi saved yet — ask a manager to add it.'}</p><button type="button" class="btn-plain" data-act="close">close</button>`;
       return;
     }
     if (typeof qrcode !== 'function') {
