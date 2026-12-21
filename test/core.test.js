@@ -350,3 +350,58 @@ test('non-managers cannot see staff, change anyone’s access (their own include
   await m.call('st_switch', { p_role: 'manager', p_side: null });
   assert.equal((await m.call('st_staff_list')).status, 200);
 });
+
+test('demo account (PIN "demo"): every dashboard, but only demo data — and real staff never see demo data', async () => {
+  const demo = await env.login('Demo');
+  assert.equal(demo.user.demo, true);
+  assert.deepEqual(demo.user.dashboards, ['busser', 'runner', 'host', 'bartender', 'manager']);
+  await demo.call('st_switch', { p_role: 'manager', p_side: null });
+  const real = (await drink(busser, 'window', 'Real Negroni')).body.request;
+  const mine = (await drink(demo, 'left', 'Demo Spritz')).body.request;
+  assert.equal(mine.demo, true);
+  const dq = await queue(demo), mq = await queue(env.mgr);
+  assert.ok(ids(dq).includes(mine.id) && !ids(dq).includes(real.id), 'demo sees only demo requests');
+  assert.ok(ids(mq).includes(real.id) && !ids(mq).includes(mine.id), 'manager never sees demo requests');
+  assert.ok(!ids(await queue(barL)).includes(mine.id), 'real bar never gets demo drinks');
+  assert.deepEqual(dq.bartenders, {}, 'demo sees no real bartender names');
+  assert.ok(!JSON.stringify(dq.on_duty).includes('busser1'), 'demo sees no real staff on duty');
+  // can't touch real requests or real data
+  assert.equal((await demo.call('st_complete', { p_id: real.id })).code, 'ST404');
+  assert.equal((await demo.call('st_nudge', { p_id: real.id })).code, 'ST404');
+  assert.equal((await env.mgr.call('st_complete', { p_id: mine.id })).code, 'ST404', 'and real managers can’t touch demo rows');
+  const from = new Date(Date.now() - 3600e3).toISOString(), to = new Date(Date.now() + 60e3).toISOString();
+  const dr = (await demo.call('st_requests_between', { p_from: from, p_to: to })).body;
+  assert.ok(dr.length && dr.every(r => r.demo), 'demo reports: demo rows only');
+  const mr = (await env.mgr.call('st_requests_between', { p_from: from, p_to: to })).body;
+  assert.ok(mr.every(r => !r.demo), 'real reports never include demo rows');
+  // no real staff, no changes
+  const staff = (await demo.call('st_staff_list')).body;
+  assert.deepEqual(staff.map(p => p.display_name), ['Demo']);
+  assert.ok(!(await env.mgr.call('st_staff_list')).body.some(p => p.display_name === 'Demo'), 'demo hidden from real staff list');
+  assert.equal((await demo.call('st_staff_save', { p_id: null, p_display_name: 'x', p_dashboards: ['busser'], p_pin: '7171', p_active: true })).code, 'ST403');
+  assert.equal((await demo.call('st_change_pin', { p_new: '7272' })).code, 'ST403');
+  assert.equal((await demo.call('st_wifi_save', { p_ssid: 'x', p_password: 'y', p_security: 'WPA' })).code, 'ST403');
+  assert.equal((await demo.call('st_wifi')).body.ssid, 'Demo Guest WiFi');
+  assert.equal((await demo.call('st_complete', { p_id: mine.id })).status, 200, 'demo can finish its own');
+  await env.mgr.call('st_complete', { p_id: real.id });
+});
+
+test('manager sees who is on each dashboard right now', async () => {
+  await restaff(); await queue(busser); await queue(runner); await queue(host);
+  const od = (await queue(env.mgr)).on_duty;
+  assert.ok(od.busser.includes('busser1') && od.runner.includes('runner1') && od.host.includes('host1'));
+  assert.ok(od['bartender:window'].includes('barw') && od['bartender:left'].includes('barl'));
+  assert.ok(!od.busser.includes('runner1'), 'listed under the dashboard they are on');
+  assert.equal((await queue(busser)).on_duty, null, 'only the manager gets the list');
+});
+
+test('guest wi-fi: manager sets it, everyone logged in can show it', async () => {
+  assert.deepEqual((await busser.call('st_wifi')).body, {});
+  assert.equal((await busser.call('st_wifi_save', { p_ssid: 'x', p_password: 'y', p_security: 'WPA' })).code, 'ST403');
+  const w = (await env.mgr.call('st_wifi_save', { p_ssid: 'Cafe Guest', p_password: 'coffee;123', p_security: 'WPA' })).body;
+  assert.equal(w.ssid, 'Cafe Guest');
+  assert.deepEqual((await host.call('st_wifi')).body, { ssid: 'Cafe Guest', password: 'coffee;123', security: 'WPA' });
+  assert.equal((await env.mgr.call('st_wifi_save', { p_ssid: 'Open', p_password: '', p_security: 'WPA' })).body.security, 'nopass');
+  assert.equal((await env.mgr.call('st_wifi_save', { p_ssid: 'x'.repeat(33), p_password: '', p_security: 'WPA' })).code, 'ST400');
+  assert.equal((await env.rpc('st_wifi', { p_token: 'nope' })).code, 'ST401');
+});

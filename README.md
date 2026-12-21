@@ -75,3 +75,11 @@ npm install
 DATABASE_URL=postgres://... npm run dev   # local Postgres with supabase/schema.sql loaded
 PGTEST_URL=postgres://.../postgres npm test
 ```
+
+## Demo account
+
+PIN **demo** (or tap **try the demo** on the login screen). It opens every dashboard, but only sees requests sent from the demo account: no real requests, staff, reports or wi-fi. It can't change staff, PINs or the wi-fi. To turn it off, run in the SQL Editor: `update st_staff set active = false where is_demo;`
+
+## Guest wi-fi
+
+A manager saves the guest network in **settings → guest wi-fi**. Every screen then has a **wi-fi** button that shows guests a QR code; scanning it with the phone camera joins the network (iPhone and Android).

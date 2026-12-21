@@ -92,8 +92,16 @@
     const slot = document.querySelector('.dash-slot');
     if (!slot) return;
     const onManager = me.role === 'manager';
-    slot.innerHTML = (me.dashboards || []).length > 1
-      ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '';
+    const multi = (me.dashboards || []).length > 1;
+    slot.innerHTML = `<button type="button" class="wifi-btn" aria-label="share wi-fi with a guest">wi-fi</button>`
+      + (multi ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '');
+    slot.querySelector('.wifi-btn').onclick = () => ServTek.openWifi(me);
+    // the dashboards button names the screen, so the title next to ServTek is only for single-dashboard staff
+    const title = document.querySelector('.topbar .page-title');
+    if (title) title.classList.toggle('hidden', multi);
+    if (me.demo && !document.querySelector('.demo-tag')) {
+      document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span>');
+    }
     // Tapping your name opens settings (my pin, log out, dashboards; staff for managers).
     const who = document.getElementById('who');
     if (who && !onManager) { // the manager dashboard has a settings tab instead
@@ -104,6 +112,40 @@
     }
     const d = slot.querySelector('.dash-btn'); if (d) d.onclick = () => ServTek.openDashboardPicker(me, false);
   }
+  // Wi-Fi share: a big QR code the guest scans with their phone camera to join the guest network.
+  ServTek.wifiQr = function (w) {
+    const esc = v => String(v).replace(/([\\;,:"])/g, '\\$1');
+    const text = `WIFI:T:${w.security === 'nopass' ? 'nopass' : (w.security || 'WPA')};S:${esc(w.ssid)};${w.security === 'nopass' ? '' : `P:${esc(w.password)};`};`;
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+    const q = qrcode(0, 'M'); q.addData(text); q.make();
+    return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+  };
+  ServTek.openWifi = async function (me) {
+    document.getElementById('wifi')?.remove();
+    const el = document.createElement('div'); el.className = 'overlay wifi-overlay'; el.id = 'wifi';
+    el.innerHTML = '<div class="overlay-box"><p class="note">loading wi-fi…</p></div>';
+    document.body.appendChild(el);
+    el.onclick = e => { if (e.target === el || e.target.closest('[data-act="close"]')) el.remove(); };
+    let w;
+    try { w = ServTek.wifiCache = await ServTek.rpc('st_wifi'); }
+    catch (e) { w = ServTek.wifiCache; if (!w) { el.querySelector('.overlay-box').innerHTML = `<p class="note">couldn’t load the wi-fi — ${ServTek.esc(e.message)}</p><button type="button" class="btn-plain" data-act="close">close</button>`; return; } }
+    const box = el.querySelector('.overlay-box');
+    if (!w || !w.ssid) {
+      const isMgr = (me.dashboards || []).includes('manager');
+      box.innerHTML = `<h2>guest wi-fi</h2><p class="note">${isMgr ? 'add the guest network in settings first.' : 'no guest wi-fi saved yet — ask a manager to add it.'}</p><button type="button" class="btn-plain" data-act="close">close</button>`;
+      return;
+    }
+    if (typeof qrcode !== 'function') {
+      await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'js/qrcode.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }).catch(() => {});
+    }
+    box.innerHTML = `<h2>wi-fi</h2>
+      <p class="note">point your phone camera here, then tap the wi-fi prompt.</p>
+      <div class="qr">${typeof qrcode === 'function' ? ServTek.wifiQr(w) : ''}</div>
+      <div class="wifi-text"><div><small>network</small><b>${ServTek.esc(w.ssid)}</b></div>
+      ${w.security === 'nopass' ? '' : `<div><small>password</small><b>${ServTek.esc(w.password)}</b></div>`}</div>
+      <button type="button" class="btn-plain" data-act="close">close</button>`;
+  };
+
   // Settings (floor screens): my pin, log out; managers also get staff and every dashboard.
   ServTek.openSettings = function (me) {
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'settings';
@@ -111,11 +153,13 @@
     el.innerHTML = `<div class="overlay-box">
       <h2>settings</h2>
       <p class="note">logged in as <b class="name">${ServTek.esc(me.display_name)}</b> · ${ServTek.esc(ServTek.DASH_LABEL[me.role] || '')}</p>
-      <button type="button" class="btn-big" data-act="pin">change my pin</button>
       ${isMgr ? '<button type="button" class="btn-big" data-act="staff">staff</button>' : ''}
       ${(me.dashboards || []).length > 1 ? `<div class="k-label">switch dashboard</div><div class="settings-row">${me.dashboards.map(d =>
         `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-switch="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}</div>` : ''}
-      <button type="button" class="btn-big danger" data-act="logout">log out</button>
+      <div class="small-row">
+        ${me.demo ? '' : '<button type="button" class="btn-small" data-act="pin">change my pin</button>'}
+        <button type="button" class="btn-small danger" data-act="logout">log out</button>
+      </div>
       <button type="button" class="btn-plain" data-act="close">close</button>
     </div>`;
     document.body.appendChild(el);

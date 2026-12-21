@@ -80,7 +80,7 @@
   </section>
 
   <section id="tab-live">
-    <div class="presence" id="presence" style="padding:0 0 8px"></div>
+    <div class="on-duty" id="presence"></div>
     <h2 class="sec">late — over <span class="ovm">3</span> min</h2>
     <div id="escalated"></div>
     <h2 class="sec">all open requests</h2>
@@ -102,13 +102,17 @@
   <section id="tab-settings" class="hidden">
     <h2 class="sec">my account</h2>
     <p class="note">logged in as <b class="name" id="me-name"></b></p>
-    <div class="settings-row">
-      <button type="button" class="btn-big" id="set-pin">change my pin</button>
-      <button type="button" class="btn-big danger" onclick="ServTek.logout()">log out</button>
+    <div class="small-row">
+      <button type="button" class="btn-small" id="set-pin">change my pin</button>
+      <button type="button" class="btn-small danger" onclick="ServTek.logout()">log out</button>
     </div>
-    <h2 class="sec">open a dashboard</h2>
-    <p class="note">managers can open and use every dashboard. on a dashboard you act as that role; switch back from the dashboards button.</p>
-    <div class="settings-row" id="dash-row"></div>
+    <h2 class="sec">guest wi-fi</h2>
+    <p class="note">the wi-fi button shows guests a code to scan with their phone camera, which joins them to this network.</p>
+    <form id="wifi-form" class="wifi-form" autocomplete="off">
+      <input name="ssid" placeholder="network name" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input name="password" placeholder="password (blank if open)" maxlength="63" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button type="submit" class="btn-small">save wi-fi</button>
+    </form>
   </section>
   <section id="tab-staff" class="hidden">
     <div id="staff"></div>
@@ -123,6 +127,7 @@
 <script src="js/speech.js"></script>
 <script src="js/compose.js"></script>
 <script src="js/manager-send.js"></script>
+<script src="js/qrcode.js"></script>
 <script src="js/manager.js"></script>
 </body>
 </html>

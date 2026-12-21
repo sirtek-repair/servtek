@@ -23,9 +23,10 @@
   <h1 class="brand">ServTek</h1>
   <p class="sub">staff only</p>
   <form id="form" autocomplete="off">
-    <input id="pin" placeholder="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required autofocus>
+    <input id="pin" placeholder="pin" type="password" inputmode="numeric" autocomplete="off" required autofocus>
     <div class="error" id="error"></div>
     <button class="btn-primary" type="submit">log in</button>
+    <button class="btn-plain demo-link" type="button" id="demo">try the demo</button>
   </form>
   <div id="side-pick" class="hidden">
     <h2>which bar side is this ipad?</h2>
@@ -69,6 +70,7 @@
     }
   }
   $('form').addEventListener('submit', e => { e.preventDefault(); attempt(); });
+  $('demo').addEventListener('click', () => { $('pin').value = 'demo'; attempt(); });
   $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });
 })();
 </script>

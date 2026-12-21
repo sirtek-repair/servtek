@@ -261,3 +261,32 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .topbar .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand .logo { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; display: block; }
 .logo-big { display: block; width: 64px; height: 64px; border-radius: 14px; margin: 0 0 14px; }
+
+/* header: logo + name spacing */
+.topbar .brand { gap: 12px; line-height: 1; padding-right: 4px; }
+.topbar .page-title { margin-left: 2px; }
+.demo-tag { background: var(--amber); color: #0c0c0e; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; letter-spacing: .04em; }
+.wifi-btn { background: var(--surface2); padding: 9px 12px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); border-radius: 10px; color: var(--text); }
+/* smaller account buttons */
+.small-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
+.btn-small { min-height: 44px; padding: 0 18px; font-size: 14px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; color: var(--text); }
+.btn-small.danger { border-color: var(--red); color: #fca5a5; }
+.btn-small:disabled { opacity: .5; }
+.wifi-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: center; }
+.wifi-form input { min-height: 48px; text-transform: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 0 14px; font: inherit; font-size: 16px; }
+.wifi-form input:focus { outline: none; border-color: var(--accent); }
+@media (max-width: 640px) { .wifi-form { grid-template-columns: 1fr; } }
+/* wi-fi share overlay */
+.wifi-overlay .overlay-box { text-align: center; max-width: 420px; }
+.wifi-overlay .qr { background: #fff; border-radius: 16px; padding: 14px; margin: 10px auto 14px; width: min(78vw, 320px); }
+.wifi-overlay .qr svg { display: block; width: 100%; height: auto; }
+.wifi-text { display: grid; gap: 8px; margin-bottom: 12px; }
+.wifi-text small { display: block; color: var(--muted); font-size: 11px; }
+.wifi-text b { font-size: 20px; text-transform: none; word-break: break-all; }
+/* who is on now (manager live) */
+.on-duty { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; }
+.on-duty span { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.on-duty span small { color: var(--muted); font-size: 11px; }
+.on-duty span b { font-size: 15px; }
+.on-duty span.off b { color: var(--muted); font-weight: 500; }
+.demo-link { margin-top: 10px; font-size: 13px; color: var(--muted); }

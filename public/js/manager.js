@@ -60,8 +60,11 @@
       return `<h3 class="sub">${esc(label)} <span class="count">${rows.length || ''}</span></h3>` + (rows.length
         ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected })).join('')}</ul>` : '<p class="note">none open.</p>');
     }).join('');
-    $('presence').innerHTML = Object.entries(snap.presence || {}).map(([id, on]) =>
-      `<span class="${on ? '' : 'off'}">${esc(config.sides[id]?.label || id)}: <b class="name">${esc(((snap.bartenders || {})[id] || []).join(', ') || (on ? 'bartender on' : 'no bartender'))}</b></span>`).join('');
+    // who is on each dashboard right now
+    const od = snap.on_duty || {};
+    const slot = (label, names) => `<span class="${names && names.length ? '' : 'off'}"><small>${esc(label)}</small><b class="name">${esc((names || []).join(', ') || 'nobody')}</b></span>`;
+    $('presence').innerHTML = Object.entries(config.sides).map(([id, s]) => slot(`bartender · ${s.label}`, od[`bartender:${id}`])).join('')
+      + slot('busser', od.busser) + slot('runner', od.runner) + slot('host', od.host);
   }
   setInterval(() => {
     if (!snap) return;
@@ -228,13 +231,19 @@
     myId = me.id;
     $('me-name').textContent = me.display_name;
     $('set-pin').onclick = () => ServTek.openChangePin(me);
-    $('dash-row').innerHTML = ['busser', 'runner', 'host', 'bartender'].map(d =>
-      `<button type="button" class="btn-big" data-open="${d}">${ServTek.DASH_LABEL[d]}</button>`).join('');
-    $('dash-row').onclick = e => {
-      const d = e.target.closest('[data-open]')?.dataset.open; if (!d) return;
-      if (d === 'bartender') ServTek.openDashboardPicker(me, false, true);
-      else ServTek.switchTo(d).catch(x => flash(esc(x.message)));
-    };
+    if (me.demo) $('set-pin').remove();
+    // guest wi-fi (managers set it; everyone can show it from the wi-fi button)
+    const wf = $('wifi-form');
+    ServTek.rpc('st_wifi').then(w => { wf.ssid.value = w.ssid || ''; wf.password.value = w.password || ''; }).catch(() => {});
+    if (me.demo) wf.querySelectorAll('input, button').forEach(i => { i.disabled = true; });
+    wf.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const w = await ServTek.rpc('st_wifi_save', { p_ssid: wf.ssid.value, p_password: wf.password.value, p_security: 'WPA' });
+        ServTek.wifiCache = w;
+        flashMsg('ok', w.ssid ? `wi-fi saved: ${esc(w.ssid)}` : 'wi-fi cleared', null, 2500);
+      } catch (x) { flash(`not saved — ${esc(x.message)}`); }
+    });
     window.ServTekShowTab = showTab;
     window.ServTekConfig = () => config;
     window.ServTekConnected = () => connected;
