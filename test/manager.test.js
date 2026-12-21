@@ -73,7 +73,7 @@ test('requests CSV for a night: all rows incl. cancelled, local time, intervals,
   assert.equal(lines.length, 1 + 7);
   assert.ok(lines[0].includes('flow,section,seat,side,item_type,quantity,item_text'));
   const marg = lines.find(l => l.includes('Margarita'));
-  assert.ok(marg.includes('2026-12-18 17:30:00')); assert.ok(marg.includes(',,120,')); assert.ok(marg.includes('busser → bar'));
+  assert.ok(marg.includes('2026-12-18 17:30:00')); assert.ok(marg.includes(',,2,'), '120 s → 2 min'); assert.ok(marg.includes('busser → bar'));
   assert.ok(lines.find(l => l.includes('Fries')).includes(',TABLES,T3,'));
   assert.ok(lines.find(l => l.includes('Ice')).includes(',supply,2,Ice,'));
   assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
@@ -111,4 +111,8 @@ test('staff: add, rename, reset PIN, turn off (logs them out)', async () => {
   assert.equal((await host.call('st_staff_list')).code, 'ST403');
   const pins = await env.db.query(`select count(*) n from st_staff where pin_hash ~ '^\\d+$' or pin_key ~ '^\\d+$'`);
   assert.equal(Number(pins.rows[0].n), 0, 'PINs are stored hashed');
+});
+
+test('report times are whole minutes, rounded up', () => {
+  assert.deepEqual([null, 0, 1, 59.4, 60, 60.6, 61, 125].map(R.minutesUp), [null, 0, 1, 1, 1, 2, 2, 3]);
 });

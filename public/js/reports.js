@@ -99,29 +99,30 @@
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
   const toCsv = (header, rows) => [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
-  const round1 = x => (x == null ? null : Math.round(x * 10) / 10);
+  // Whole minutes, rounded up: 0 s → 0, up to 60 s → 1, 60.5 s → 2.
+  const minutesUp = x => (x == null ? null : Math.ceil(x / 60));
 
   function requestsCsv(nrowsAll, c) {
     const header = ['id', 'night', 'hour_block', 'created_at_utc', 'created_local', 'flow', 'section', 'seat', 'side',
       'item_type', 'quantity', 'item_text', 'transcript_raw', 'created_by', 'created_by_role', 'dispatched_at_utc', 'dispatched_by',
       'completed_at_utc', 'completed_by', 'escalated_at_utc', 'cancelled_at_utc', 'cancelled_by', 'nudge_count', 'last_nudged_by', 'status',
-      'host_dispatch_sec', 'time_to_done_sec', 'server_visited_5min'];
+      'host_dispatch_min', 'time_to_done_min', 'server_visited_5min'];
     return toCsv(header, nrowsAll.map(r => [
       r.id, r.night, r.hour_block, r.created_at, localTime(r.created_at, c), FLOWS[r.target_role || 'bartender'], r.section ? r.section_label : '', r.seat, r.side_label,
       r.item_type, r.quantity ?? 1, r.item_text, r.transcript_raw, r.created_by_name, r.created_by_role, r.dispatched_at, r.dispatched_by_name,
       r.completed_at, r.completed_by_name, r.escalated_at, r.cancelled_at, r.cancelled_by_name, r.nudge_count ?? 0, r.nudged_by_name, r.status,
-      round1(r.host_response_sec), round1(r.bartender_completion_sec), r.visit_check]));
+      minutesUp(r.host_response_sec), minutesUp(r.bartender_completion_sec), r.visit_check]));
   }
   function reportCsv(rep, night) {
     const header = ['night', 'group', 'value', 'count', 'dispatched', 'done', 'escalated',
-      'host_dispatch_n', 'host_dispatch_median_sec', 'host_dispatch_p90_sec', 'done_n', 'done_median_sec', 'done_p90_sec'];
+      'host_dispatch_n', 'host_dispatch_median_min', 'host_dispatch_p90_min', 'done_n', 'done_median_min', 'done_p90_min'];
     const line = (g, s) => [night, g, s.label, s.count, s.dispatched, s.done, s.escalated,
-      s.host.n, round1(s.host.median), round1(s.host.p90), s.bartender.n, round1(s.bartender.median), round1(s.bartender.p90)];
+      s.host.n, minutesUp(s.host.median), minutesUp(s.host.p90), s.bartender.n, minutesUp(s.bartender.median), minutesUp(s.bartender.p90)];
     return toCsv(header, [line('overall', rep.overall), ...rep.by_flow.map(s => line('flow', s)), ...rep.by_section.map(s => line('section', s)),
       ...rep.by_side.map(s => line('side', s)), ...rep.by_hour_block.map(s => line('hour_block', s)),
       ...rep.by_staff.map(s => line('person', s))]);
   }
 
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv };
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

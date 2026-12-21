@@ -6,7 +6,8 @@
 
   const overdueMs = () => (config?.overdue_minutes || 3) * 60000;
   const isLate = r => !(r.target_role === 'host' && r.dispatched_at) && ServTek.ageMs(r.created_at) > overdueMs();
-  const dur = s => { if (s == null) return '—'; s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  // Report times in whole minutes, rounded up (any part of a minute counts as a minute).
+  const dur = s => (s == null ? '—' : `${ServTekReports.minutesUp(s)} min`);
   const night = () => $('night').value;
   const localHM = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
