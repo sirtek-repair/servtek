@@ -216,7 +216,7 @@
   ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser' };
 
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
-  ServTek.rowHtml = (r, { done = true, dispatch = false, meta = '', connected = true, pending = false, flow = false } = {}) => {
+  ServTek.rowHtml = (r, { done = true, dispatch = false, nudge = false, meta = '', connected = true, pending = false, flow = false } = {}) => {
     const lateOk = !(r.target_role === 'host' && r.dispatched_at);
     const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
     const dis = connected && !pending ? '' : 'disabled';
@@ -225,11 +225,14 @@
       r.covering && `<span class="tag cover">covering</span>`,
       r.created_by_name && `<span>from ${ServTek.esc(r.created_by_name)}</span>`,
       r.target_role === 'host' && r.dispatched_at && `<span class="tag sent">dispatched</span>`,
+      r.nudged_at && `<span class="tag nudge">nudged${r.nudge_count > 1 ? ` ×${r.nudge_count}` : ''}${r.nudged_by_name ? ` by ${ServTek.esc(r.nudged_by_name)}` : ''}</span>`,
       meta, `<span class="tag late">late</span>`].filter(Boolean).join('');
-    return `<li class="req ${late ? 'late' : ''} ${pending ? 'pending' : ''} ${r.covering ? 'covering' : ''}" data-id="${r.id}" data-created="${ServTek.esc(r.created_at)}" data-lateok="${lateOk ? 1 : 0}">
+    const fresh = r.nudged_at && ServTek.ageMs(r.nudged_at) < 120000;
+    return `<li class="req ${late ? 'late' : ''} ${pending ? 'pending' : ''} ${r.covering ? 'covering' : ''} ${fresh ? 'nudged' : ''}" data-id="${r.id}" data-created="${ServTek.esc(r.created_at)}" data-lateok="${lateOk ? 1 : 0}">
       <div class="main"><div class="item">${ServTek.esc(ServTek.itemLabel(r))}</div><div class="meta">${parts}</div></div>
       <div class="time">${ServTek.elapsed(r.created_at)}</div>
       <div class="acts">
+        ${nudge ? `<button type="button" class="act-nudge" data-nudge="${r.id}" ${dis}>nudge</button>` : ''}
         ${dispatch && !r.dispatched_at ? `<button type="button" class="act-dispatch" data-dispatch="${r.id}" ${dis}>dispatch</button>` : ''}
         ${done ? `<button type="button" class="act-done" data-done="${r.id}" ${dis}>done</button>` : ''}
       </div></li>`;
@@ -246,18 +249,21 @@
   ServTek.bindActions = (container, { isConnected, onFlash, onChange }) => {
     const pending = new Set();
     container.addEventListener('click', async e => {
-      const b = e.target.closest('[data-done],[data-dispatch]'); if (!b) return;
-      const isDone = b.dataset.done !== undefined;
-      const id = Number(isDone ? b.dataset.done : b.dataset.dispatch);
+      const b = e.target.closest('[data-done],[data-dispatch],[data-nudge]'); if (!b) return;
+      const isDone = b.dataset.done !== undefined, isNudge = b.dataset.nudge !== undefined;
+      const id = Number(isDone ? b.dataset.done : isNudge ? b.dataset.nudge : b.dataset.dispatch);
+      const fn = isDone ? 'st_complete' : isNudge ? 'st_nudge' : 'st_dispatch';
+      const what = isDone ? 'done' : isNudge ? 'nudged' : 'dispatched';
       if (pending.has(id) || !isConnected()) return;
       pending.add(id); b.disabled = true; b.closest('li')?.classList.add('pending');
       try {
-        const res = await ServTek.rpc(isDone ? 'st_complete' : 'st_dispatch', { p_id: id });
+        const res = await ServTek.rpc(fn, { p_id: id });
         ServTek.notifyChanged();
-        onChange && onChange(id, isDone ? 'done' : 'dispatched', res.request);
+        if (isNudge) { b.disabled = false; b.closest('li')?.classList.remove('pending'); }
+        onChange && onChange(id, what, res.request);
       } catch (err) {
         if (err.status === 409) onChange && onChange(id, 'gone', null); // already done on another device
-        else { b.disabled = false; b.closest('li')?.classList.remove('pending'); onFlash && onFlash(`${isDone ? 'done' : 'dispatch'} didn’t save — ${ServTek.esc(err.message)}. tap again.`); }
+        else { b.disabled = false; b.closest('li')?.classList.remove('pending'); onFlash && onFlash(`${isDone ? 'done' : isNudge ? 'nudge' : 'dispatch'} didn’t save — ${ServTek.esc(err.message)}. tap again.`); }
       } finally { pending.delete(id); }
     });
   };
@@ -285,7 +291,9 @@
         const snap = await ServTek.rpc('st_queue', {}, { timeoutMs: 7000 });
         ServTek.syncClock(snap.server_now);
         setStatus(true);
-        onSnapshot && onSnapshot(ServTek.enrich(snap, getConfig()));
+        const s = ServTek.enrich(snap, getConfig());
+        onSnapshot && onSnapshot(s);
+        showNudges(s);
       } catch (e) {
         if (e.status === 401) return;
         setStatus(false);
@@ -310,6 +318,32 @@
     tick();
     return { isConnected: () => connected === true };
   };
+
+  // A manager nudge on a request sent to this screen: big banner until "got it", plus a buzz where supported.
+  const SEEN_KEY = 'servtek_nudges_seen';
+  function showNudges(snap) {
+    const me = ServTek.me;
+    if (!me || !me.role || me.role === 'manager') return;
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY)) || {}; } catch {}
+    const fresh = snap.requests.filter(r => r.nudged_at && r.target_role === me.role && seen[r.id] !== r.nudged_at
+      && ServTek.ageMs(r.nudged_at) < 10 * 60000);
+    let el = document.getElementById('nudge-banner');
+    if (!fresh.length) { if (el && !el.dataset.ids) el.remove(); return; }
+    const ids = fresh.map(r => `${r.id}@${r.nudged_at}`).join(',');
+    if (el && el.dataset.ids === ids) return;
+    if (!el) { el = document.createElement('div'); el.id = 'nudge-banner'; el.className = 'nudge-banner'; document.body.appendChild(el); }
+    el.dataset.ids = ids;
+    el.innerHTML = `<div class="nudge-box"><div class="nudge-title">nudge from ${ServTek.esc(fresh[0].nudged_by_name || 'the manager')}</div>
+      ${fresh.map(r => `<div class="nudge-item">${ServTek.esc(ServTek.itemLabel(r))} <small>${ServTek.esc(ServTek.where(r))}</small></div>`).join('')}
+      <button type="button" class="btn-primary">got it</button></div>`;
+    el.querySelector('button').onclick = () => {
+      for (const r of fresh) seen[r.id] = r.nudged_at;
+      const keep = Object.fromEntries(Object.entries(seen).slice(-200));
+      localStorage.setItem(SEEN_KEY, JSON.stringify(keep));
+      el.remove();
+    };
+    try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch {}
+  }
 
   // Call after any change so other screens refresh immediately.
   ServTek.notifyChanged = function () {

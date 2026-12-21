@@ -294,13 +294,7 @@ test('anyone changes their own PIN; other devices are logged out; rules still ap
   assert.equal((await m.call('st_change_pin', { p_current: '999999', p_new: '4321' })).code, 'ST400');
 });
 
-test('accountability: manager sees who is logged in and who sent, dispatched, finished or undid each request', async () => {
-  const list = (await env.mgr.call('st_sessions_list')).body;
-  const names = list.map(x => x.display_name);
-  assert.ok(names.includes('busser1') && names.includes('barw') && names.includes('host1'));
-  const bw = list.find(x => x.display_name === 'barw');
-  assert.equal(bw.role, 'bartender'); assert.equal(bw.side, 'window'); assert.ok(bw.last_seen);
-  assert.equal((await host.call('st_sessions_list')).code, 'ST403');
+test('accountability: manager sees who sent, dispatched, finished or undid each request', async () => {
   const r = (await toHost(runner, 'tables', 'T9', 'left', 'Bread')).body.request;
   await host.call('st_dispatch', { p_id: r.id }); await host.call('st_complete', { p_id: r.id });
   const u = (await drink(busser, 'left', 'Oops')).body.request; await busser.call('st_cancel', { p_id: u.id });
@@ -308,4 +302,20 @@ test('accountability: manager sees who is logged in and who sent, dispatched, fi
   const rr = rows.find(x => x.id === r.id), uu = rows.find(x => x.id === u.id);
   assert.equal(rr.created_by_name, 'runner1'); assert.equal(rr.dispatched_by_name, 'host1'); assert.equal(rr.completed_by_name, 'host1');
   assert.equal(uu.cancelled_by_name, 'busser1');
+});
+
+test('nudge: manager only, recorded with who and how many times, shows on the receiving screen', async () => {
+  const sup = (await supplies(barW, [['Ice', 2]])).body.requests[0];
+  assert.equal((await barW.call('st_nudge', { p_id: sup.id })).code, 'ST403');
+  assert.equal((await busser.call('st_nudge', { p_id: sup.id })).code, 'ST403');
+  const n1 = (await env.mgr.call('st_nudge', { p_id: sup.id })).body.request;
+  assert.ok(n1.nudged_at); assert.equal(n1.nudge_count, 1); assert.equal(n1.nudged_by_name, 'Manager One');
+  const n2 = (await env.mgr.call('st_nudge', { p_id: sup.id })).body.request;
+  assert.equal(n2.nudge_count, 1, 'repeat tap within 10 s ignored');
+  await env.db.query(`update st_requests set nudged_at = now() - interval '11 seconds' where id = $1`, [sup.id]);
+  assert.equal((await env.mgr.call('st_nudge', { p_id: sup.id })).body.request.nudge_count, 2);
+  const row = (await queue(busser)).requests.find(r => r.id === sup.id);
+  assert.ok(row.nudged_at); assert.equal(row.nudged_by_name, 'Manager One');
+  await busser.call('st_complete', { p_id: sup.id });
+  assert.equal((await env.mgr.call('st_nudge', { p_id: sup.id })).code, 'ST409', 'cannot nudge a finished request');
 });

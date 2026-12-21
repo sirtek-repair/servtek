@@ -30,8 +30,7 @@
 
   async function loadTab() {
     try {
-      if (tab === 'live') await loadWho();
-      else if (tab === 'report') await loadReport();
+      if (tab === 'report') await loadReport();
       else if (tab === 'recon') await loadRecon();
       else if (tab === 'requests') await loadRequests();
       else if (tab === 'staff') renderStaff(await ServTek.rpc('st_staff_list'));
@@ -45,12 +44,12 @@
     const late = snap.requests.filter(isLate);
     $('late-badge').textContent = `${late.length} late`;
     $('late-badge').classList.toggle('hidden', !late.length);
-    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, dispatch: r.target_role === 'host', connected })).join('')}</ul>`
+    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, nudge: true, dispatch: r.target_role === 'host', connected })).join('')}</ul>`
       : '<p class="note">nothing late.</p>';
     $('open').innerHTML = FLOWS.map(([t, label]) => {
       const rows = snap.requests.filter(r => r.target_role === t);
       return `<h3 class="sub">${esc(label)} <span class="count">${rows.length || ''}</span></h3>` + (rows.length
-        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { dispatch: t === 'host', connected })).join('')}</ul>` : '<p class="note">none open.</p>');
+        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected })).join('')}</ul>` : '<p class="note">none open.</p>');
     }).join('');
     $('presence').innerHTML = Object.entries(snap.presence || {}).map(([id, on]) =>
       `<span class="${on ? '' : 'off'}">${esc(config.sides[id]?.label || id)}: ${on ? 'bartender on' : 'no bartender'}</span>`).join('');
@@ -61,22 +60,13 @@
     const lateNow = snap.requests.filter(isLate).length;
     if (String(lateNow) !== $('late-badge').textContent.split(' ')[0] && (lateNow || !$('late-badge').classList.contains('hidden'))) renderLive();
   }, 1000);
-  // Who is logged in, on which dashboard (refreshed every 15 s while the live tab is open).
-  const agoMin = iso => Math.floor(ServTek.ageMs(iso) / 60000);
-  async function loadWho() {
-    if (tab !== 'live') return;
-    try {
-      const list = await ServTek.rpc('st_sessions_list');
-      $('who-list').innerHTML = list.length ? list.map(x => {
-        const m = agoMin(x.last_seen);
-        return `<span class="${m >= 2 ? 'idle' : ''}"><b>${esc(x.display_name)}</b> · ${esc(x.role ? ServTek.DASH_LABEL[x.role] : 'picking')}${x.side ? ` · ${esc(config.sides[x.side]?.label || x.side)}` : ''} · ${m < 1 ? 'active now' : `seen ${m} min ago`}</span>`;
-      }).join('') : '<p class="note">nobody logged in.</p>';
-    } catch { /* keep the last list */ }
-  }
-  setInterval(loadWho, 15000);
-
   ServTek.bindActions($('tab-live'), { isConnected: () => connected, onFlash: h => flash(h), onChange: (id, what, req) => {
-    if (what === 'dispatched' && req) { const r = snap.requests.find(x => x.id === id); if (r) { r.dispatched_at = req.dispatched_at; r.status = req.status; } }
+    const row = snap.requests.find(x => x.id === id);
+    if (what === 'nudged' && req) {
+      if (row) Object.assign(row, { nudged_at: req.nudged_at, nudge_count: req.nudge_count, nudged_by_name: req.nudged_by_name });
+      const to = { busser: 'the busser', bartender: 'the bar', host: 'the host' }[req.target_role] || 'them';
+      flash(`nudged ${to}: ${esc(ServTek.itemLabel(req))}`, 'ok', 2500);
+    } else if (what === 'dispatched' && req) { if (row) { row.dispatched_at = req.dispatched_at; row.status = req.status; } }
     else snap.requests = snap.requests.filter(r => r.id !== id);
     renderLive();
   } });
@@ -248,7 +238,6 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
-    loadWho();
     reconData().then(r => {
       $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
     }).catch(() => {});

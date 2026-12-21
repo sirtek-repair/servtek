@@ -38,10 +38,6 @@ a { color: var(--accent); }
 .pin-btn { background: var(--surface2); padding: 9px 12px; font-size: 13px; font-weight: 500; border: 1px solid var(--border); border-radius: 10px; }
 .pin-form input { width: 100%; padding: 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); color: var(--text); margin-bottom: 10px; }
 .pin-form .btn-plain { margin-top: 8px; }
-.who-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.who-list span { padding: 6px 12px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); font-size: 12px; font-weight: 500; }
-.who-list span b { font-weight: 600; text-transform: none; }
-.who-list span.idle { opacity: .5; }
 
 /* connection lost banner */
 .conn-banner { background: var(--red); color: #fff; font-weight: 700; text-align: center; padding: 12px; font-size: 16px; position: sticky; top: 0; z-index: 10; }
@@ -235,3 +231,16 @@ table.data tr.total td { font-weight: 700; background: #111114; }
 .toggle input:checked + span::before { background: radial-gradient(circle at 23px 50%, #fff 6px, var(--accent) 7px); }
 .toggle input:disabled + span { opacity: .6; }
 .toggle input:focus-visible + span { outline: 2px solid var(--accent); }
+
+/* manager nudge */
+.act-nudge { background: var(--amber); color: #000; }
+.tag.nudge { background: var(--amber); color: #000; }
+.req.nudged { box-shadow: 0 0 0 3px var(--amber); animation: nudgepulse 1.2s ease-in-out 6; }
+@keyframes nudgepulse { 50% { box-shadow: 0 0 0 8px #fbbf2455; } }
+.nudge-banner { position: fixed; inset: 0; z-index: 40; background: #000b; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.nudge-box { width: 100%; max-width: 520px; background: var(--amber); color: #000; border-radius: 18px; padding: 22px; animation: nudgein .25s ease-out; }
+.nudge-title { font-family: Georgia, 'Times New Roman', serif; font-size: 26px; margin-bottom: 12px; }
+.nudge-item { font-size: 22px; font-weight: 700; padding: 8px 0; border-top: 1px solid #0002; text-transform: none; }
+.nudge-item small { display: block; font-size: 14px; font-weight: 500; text-transform: lowercase; }
+.nudge-box .btn-primary { margin-top: 14px; background: #000; color: var(--amber); }
+@keyframes nudgein { from { transform: scale(.9); opacity: 0; } }

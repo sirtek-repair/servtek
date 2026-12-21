@@ -103,7 +103,11 @@ alter table st_requests add constraint st_requests_target_role_check check (targ
 alter table st_requests drop constraint if exists st_requests_quantity_check;
 alter table st_requests add constraint st_requests_quantity_check check (quantity between 1 and 99);
 create index if not exists st_requests_target on st_requests (target_role, status);
-alter table st_requests add column if not exists seat text; -- exact table / bar seat for runner requests, e.g. T4, B11
+alter table st_requests add column if not exists seat text;
+-- Manager nudge: flashes the request on the receiving screen.
+alter table st_requests add column if not exists nudged_at timestamptz;
+alter table st_requests add column if not exists nudged_by bigint references st_staff(id);
+alter table st_requests add column if not exists nudge_count integer not null default 0; -- exact table / bar seat for runner requests, e.g. T4, B11
 
 -- Optional "Server visited in 5 min?" — one answer per request, not used for dispatch.
 create table if not exists st_visit_checks (
@@ -158,7 +162,8 @@ end $$;
 create or replace function st_request_json(r st_requests) returns jsonb
 language sql stable security definer set search_path = public as $$
   select to_jsonb(r) - 'client_key' || jsonb_build_object(
-    'created_by_name', (select display_name from st_staff where id = r.created_by));
+    'created_by_name', (select display_name from st_staff where id = r.created_by),
+    'nudged_by_name', (select display_name from st_staff where id = r.nudged_by));
 $$;
 
 -- Escalate open requests past the overdue threshold with no DISPATCH or DONE.
@@ -425,6 +430,19 @@ begin
   return jsonb_build_object('request', st_request_json(r));
 end $$;
 
+-- NUDGE (manager): flashes an open request on the screen it was sent to. Repeat taps within 10 s are ignored.
+create or replace function st_nudge(p_token text, p_id bigint) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; r st_requests;
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  r := st_active_request(p_id);
+  if r.nudged_at is null or r.nudged_at < now() - interval '10 seconds' then
+    update st_requests set nudged_at = now(), nudged_by = a.staff_id, nudge_count = nudge_count + 1 where id = p_id returning * into r;
+  end if;
+  return jsonb_build_object('request', st_request_json(r));
+end $$;
+
 -- Undo a mistaken send: sender only, within 10 seconds, before dispatch. Managers any time.
 create or replace function st_cancel(p_token text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -578,16 +596,7 @@ begin
   end if;
 end $$;
 
--- Who is logged in right now (manager): open sessions with their dashboard, bar side and last check-in.
-create or replace function st_sessions_list(p_token text) returns jsonb
-language plpgsql security definer set search_path = public as $$
-begin
-  perform st_auth(p_token, array['manager']);
-  return (select coalesce(jsonb_agg(jsonb_build_object('staff_id', s.id, 'display_name', s.display_name, 'role', ss.role,
-            'side', ss.side, 'logged_in_at', ss.created_at, 'last_seen', ss.last_seen) order by ss.last_seen desc), '[]')
-    from st_sessions ss join st_staff s on s.id = ss.staff_id
-    where ss.ended_at is null and ss.expires_at > now() and s.active and ss.last_seen > now() - interval '12 hours');
-end $$;
+drop function if exists st_sessions_list(text);
 
 -- Anyone changes their own PIN (current PIN required). Logs out their other devices.
 create or replace function st_change_pin(p_token text, p_current text, p_new text) returns jsonb
@@ -633,7 +642,7 @@ do $$ begin
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
       st_cancel(text,bigint), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_toast_counts(text,date), st_set_toast_count(text,date,text,text,int), st_staff_list(text),
-      st_staff_save(text,bigint,text,text[],text,boolean), st_sessions_list(text), st_change_pin(text,text,text) to anon, authenticated';
+      st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text,text), st_nudge(text,bigint) to anon, authenticated';
   end if;
 end $$;
 -- st_bootstrap_manager stays callable only from the SQL editor (database owner).

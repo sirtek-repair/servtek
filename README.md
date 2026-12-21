@@ -47,7 +47,6 @@ Current mapping: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES a
 - **Live updates:** each screen checks in with Supabase every few seconds (that's also how the app knows a bar iPad is logged in, for COVERING). After any change, a Supabase Realtime ping makes other screens refresh immediately.
 - **Connection lost:** if check-ins fail, a red banner shows, sending/DONE/DISPATCH are disabled, and the last loaded list stays on screen. Sends carry a unique key, so a retry never creates a duplicate.
 - **Reports** (median, nearest-rank p90, by flow/section/side/hour block/person), CSV export and Toast reconciliation (counts busser → bar drinks) are computed in the manager's browser from the night's rows. A "night" runs 5 a.m. to 5 a.m. local time.
-- **Paper fallback sheet:** `fallback-sheet.html` (link on the manager screen).
 
 ## Layout
 
@@ -60,7 +59,6 @@ public/                 the web app (published to GitHub Pages)
   host.html             runner requests: DISPATCH, DONE
   manager.html          live (all flows), report + CSV, reconcile, requests, staff + dashboard toggles
   entry.html            old address; forwards to the right screen
-  fallback-sheet.html   printable paper fallback
   config/               editable config files
   js/                   screen code; compose.js = type-or-speak box; reports.js = report math; match.js = drink matching; speech.js = MIC
   supabase-config.js    Supabase URL + anon key
