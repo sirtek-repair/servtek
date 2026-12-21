@@ -254,6 +254,7 @@
       if (!r.seat) return sec;
       return /^\d+$/.test(r.seat) ? `${sec} ${r.seat}` : `${sec} · ${r.seat}`;
     }
+    if (r.target_role === 'busser' && !r.side) return 'bar';
     return r.side_label || r.side || '';
   };
   ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser' };

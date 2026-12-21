@@ -94,7 +94,10 @@ test('supplies: guard rails and duplicate-safe resend', async () => {
   assert.equal((await supplies(barW, [['  ', 1]])).code, 'ST400');
   assert.equal((await supplies(barW, [])).code, 'ST400');
   assert.equal((await supplies(busser, [['Ice', 1]])).code, 'ST403');
-  assert.equal((await supplies(env.mgr, [['Ice', 1]])).code, 'ST400', 'manager must name the side');
+  const whole = (await supplies(env.mgr, [['Ice', 1]])).body.requests[0];
+  assert.equal(whole.side, null, 'manager supplies are for the bar, no side');
+  assert.ok((await queue(busser)).requests.some(r => r.id === whole.id), 'busser sees it');
+  assert.ok(!(await queue(barW)).requests.some(r => r.id === whole.id) && !(await queue(barL)).requests.some(r => r.id === whole.id));
   assert.equal((await supplies(env.mgr, [['Ice', 1]], { side: 'left' })).body.requests[0].side, 'left');
   const a = await supplies(barW, [['Coke', 2], ['Tonic Water', 1]], { client_key: 'sup-1' });
   const b = await supplies(barW, [['Coke', 2], ['Tonic Water', 1]], { client_key: 'sup-1' });

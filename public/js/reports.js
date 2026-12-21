@@ -54,7 +54,7 @@
       .filter(r => nightOf(r.created_at, c) === night && (includeCancelled || r.status !== 'cancelled'))
       .map(r => ({
         ...r, night, hour_block: hourBlockOf(r.created_at, c),
-        section_label: sectionLabel[r.section] || r.section, side_label: c.sides[r.side]?.label || r.side,
+        section_label: sectionLabel[r.section] || r.section, side_label: r.side ? (c.sides[r.side]?.label || r.side) : 'bar (no side)',
         host_response_sec: secs(r.created_at, r.dispatched_at), bartender_completion_sec: secs(r.created_at, r.completed_at),
       }));
   }

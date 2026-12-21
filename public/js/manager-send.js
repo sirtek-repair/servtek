@@ -15,7 +15,7 @@
   function render() {
     const c = config(); if (!c) return;
     document.querySelectorAll('#send-dest [data-dest]').forEach(b => b.classList.toggle('selected', b.dataset.dest === S.dest));
-    const needSide = S.dest === 'bartender' || S.dest === 'busser';
+    const needSide = S.dest === 'bartender';
     $('send-side-wrap').classList.toggle('hidden', !needSide);
     $('send-sides').innerHTML = Object.entries(c.sides).map(([id, s]) =>
       `<button type="button" data-mside="${esc(id)}" class="${id === S.side ? 'selected' : ''}">${esc(s.label)}</button>`).join('');
@@ -80,12 +80,11 @@
       run('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: S.side, p_item_type: 'drink', p_item_text: text,
         p_quantity: 1, p_transcript_raw: compose.transcript(), p_client_key: ServTek.newKey() }, `${esc(text)} → ${esc(c.sides[S.side].label)}`);
     } else if (S.dest === 'busser') {
-      if (!S.side) return flash('pick which bar it’s for first.', 'info', 2500);
       const items = c.supplies.filter(n => S.counts[n]).map(n => ({ item_text: n, quantity: S.counts[n] }));
       if (text) items.push({ item_text: text, quantity: S.otherQty });
       if (!items.length) return flash('tap + on what’s needed, or type / dictate it.', 'info', 2500);
-      run('st_create_supplies', { p_items: items, p_client_key: ServTek.newKey(), p_side: S.side, p_transcript_raw: text ? compose.transcript() : null },
-        `${items.map(i => `${i.quantity} × ${esc(i.item_text)}`).join(', ')} → busser (${esc(c.sides[S.side].label)})`);
+      run('st_create_supplies', { p_items: items, p_client_key: ServTek.newKey(), p_side: null, p_transcript_raw: text ? compose.transcript() : null },
+        `${items.map(i => `${i.quantity} × ${esc(i.item_text)}`).join(', ')} → busser`);
     } else {
       if (!S.section) return flash('pick a section first.', 'info', 2500);
       if ((sec().seat_list || []).length && !S.seat) return flash('pick the table / seat first.', 'info', 2500);

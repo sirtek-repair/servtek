@@ -95,6 +95,7 @@ create index if not exists st_requests_created on st_requests (created_at);
 alter table st_requests add column if not exists target_role text not null default 'bartender';
 alter table st_requests add column if not exists quantity integer not null default 1;
 alter table st_requests alter column section drop not null;
+alter table st_requests alter column side drop not null; -- supplies the manager sends to the busser are for the bar as a whole
 alter table st_requests drop constraint if exists st_requests_item_type_check;
 alter table st_requests add constraint st_requests_item_type_check
   check (item_type in ('drink','food','napkins','utensils','check','other','supply'));
@@ -368,15 +369,14 @@ begin
 end $$;
 
 -- Bartender → busser: several supplies in one tap, e.g. [{"item_text":"Ice","quantity":2},{"item_text":"Oranges","quantity":1}].
--- The side is the bartender iPad's side (a manager passes p_side).
+-- The side is the bartender iPad's side. A manager's supply requests are for the bar as a whole (side optional).
 create or replace function st_create_supplies(p_token text, p_items jsonb, p_client_key text default null, p_side text default null,
   p_transcript_raw text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare a record; side_ text; it jsonb; i int := 0; r st_requests; out jsonb := '[]'; key text; txt text; qty int;
 begin
   select * into a from st_auth(p_token, array['bartender','manager']);
-  side_ := case when a.role = 'bartender' then a.side else nullif(trim(coalesce(p_side, '')), '') end;
-  if side_ is null then perform st_err('ST400', 'Pick a side'); end if;
+  side_ := case when a.role = 'bartender' then a.side else left(nullif(trim(coalesce(p_side, '')), ''), 40) end;
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then perform st_err('ST400', 'Nothing to send'); end if;
   if jsonb_array_length(p_items) > 30 then perform st_err('ST400', 'Too many items at once'); end if;
   if p_client_key is not null and exists (select 1 from st_requests where client_key = left(p_client_key, 56) || ':0') then
