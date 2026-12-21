@@ -1,7 +1,8 @@
 // Report math, CSV and Toast reconciliation, run in the manager's browser on the rows
 // returned by st_requests_between. Works in the browser (window.ServTekReports) and in Node (tests).
-//   host response        = created_at → dispatched_at
-//   bartender completion = created_at → completed_at
+//   host dispatch = created_at → dispatched_at (runner → host requests)
+//   time to done  = created_at → completed_at (every flow)
+// Flows (target_role): bartender = busser drink → bar, busser = bar supply → busser, host = runner → host.
 // A "night" is a service date: times before night_rollover_hour (5 a.m.) belong to the previous date.
 (function (root) {
   const fmts = {};
@@ -75,14 +76,17 @@
     return keys.map(k => map.get(k));
   }
 
+  const FLOWS = { bartender: 'busser → bar', busser: 'bar → busser', host: 'runner → host' };
   function report(nrows, c) {
-    const staff = nrows.filter(r => ['busser', 'runner', 'manager'].includes(r.created_by_role));
+    const flowOf = r => r.target_role || 'bartender';
+    const withSection = nrows.filter(r => r.section);
     return {
       overall: summarize('*', 'All requests', nrows),
-      by_section: groupBy(nrows, r => r.section, c.sections.map(s => s.id)).map(g => summarize(g[0].section, g[0].section_label, g)),
+      by_flow: groupBy(nrows, flowOf, Object.keys(FLOWS)).map(g => summarize(flowOf(g[0]), FLOWS[flowOf(g[0])] || flowOf(g[0]), g)),
+      by_section: groupBy(withSection, r => r.section, c.sections.map(s => s.id)).map(g => summarize(g[0].section, g[0].section_label, g)),
       by_side: groupBy(nrows, r => r.side, Object.keys(c.sides)).map(g => summarize(g[0].side, g[0].side_label, g)),
       by_hour_block: groupBy(nrows, r => r.hour_block, blockLabels(nrows, c)).map(g => summarize(g[0].hour_block, g[0].hour_block, g)),
-      by_staff: groupBy(staff, r => r.created_by, null)
+      by_staff: groupBy(nrows, r => r.created_by, null)
         .map(g => summarize(String(g[0].created_by), `${g[0].created_by_name} (${g[0].created_by_role})`, g))
         .sort((a, b) => a.label.localeCompare(b.label)),
     };
@@ -98,29 +102,29 @@
   const round1 = x => (x == null ? null : Math.round(x * 10) / 10);
 
   function requestsCsv(nrowsAll, c) {
-    const header = ['id', 'night', 'hour_block', 'created_at_utc', 'created_local', 'section', 'side', 'side_changed_by_sender',
-      'item_type', 'item_text', 'transcript_raw', 'created_by', 'created_by_role', 'dispatched_at_utc', 'dispatched_by',
-      'completed_at_utc', 'completed_by', 'escalated_at_utc', 'cancelled_at_utc', 'status',
-      'host_response_sec', 'bartender_completion_sec', 'server_visited_5min'];
+    const header = ['id', 'night', 'hour_block', 'created_at_utc', 'created_local', 'flow', 'section', 'seat', 'side',
+      'item_type', 'quantity', 'item_text', 'transcript_raw', 'created_by', 'created_by_role', 'dispatched_at_utc', 'dispatched_by',
+      'completed_at_utc', 'completed_by', 'escalated_at_utc', 'cancelled_at_utc', 'cancelled_by', 'status',
+      'host_dispatch_sec', 'time_to_done_sec', 'server_visited_5min'];
     return toCsv(header, nrowsAll.map(r => [
-      r.id, r.night, r.hour_block, r.created_at, localTime(r.created_at, c), r.section_label, r.side_label, r.side_overridden ? 'yes' : 'no',
-      r.item_type, r.item_text, r.transcript_raw, r.created_by_name, r.created_by_role, r.dispatched_at, r.dispatched_by_name,
-      r.completed_at, r.completed_by_name, r.escalated_at, r.cancelled_at, r.status,
+      r.id, r.night, r.hour_block, r.created_at, localTime(r.created_at, c), FLOWS[r.target_role || 'bartender'], r.section ? r.section_label : '', r.seat, r.side_label,
+      r.item_type, r.quantity ?? 1, r.item_text, r.transcript_raw, r.created_by_name, r.created_by_role, r.dispatched_at, r.dispatched_by_name,
+      r.completed_at, r.completed_by_name, r.escalated_at, r.cancelled_at, r.cancelled_by_name, r.status,
       round1(r.host_response_sec), round1(r.bartender_completion_sec), r.visit_check]));
   }
   function reportCsv(rep, night) {
     const header = ['night', 'group', 'value', 'count', 'dispatched', 'done', 'escalated',
-      'host_n', 'host_median_sec', 'host_p90_sec', 'bartender_n', 'bartender_median_sec', 'bartender_p90_sec'];
+      'host_dispatch_n', 'host_dispatch_median_sec', 'host_dispatch_p90_sec', 'done_n', 'done_median_sec', 'done_p90_sec'];
     const line = (g, s) => [night, g, s.label, s.count, s.dispatched, s.done, s.escalated,
       s.host.n, round1(s.host.median), round1(s.host.p90), s.bartender.n, round1(s.bartender.median), round1(s.bartender.p90)];
-    return toCsv(header, [line('overall', rep.overall), ...rep.by_section.map(s => line('section', s)),
+    return toCsv(header, [line('overall', rep.overall), ...rep.by_flow.map(s => line('flow', s)), ...rep.by_section.map(s => line('section', s)),
       ...rep.by_side.map(s => line('side', s)), ...rep.by_hour_block.map(s => line('hour_block', s)),
-      ...rep.by_staff.map(s => line('busser_runner', s))]);
+      ...rep.by_staff.map(s => line('person', s))]);
   }
 
   // Sides × hour blocks (+ '*' totals). A difference other than 0 is flagged.
   function reconcile(nrows, toastRows, c) {
-    const drinks = nrows.filter(r => r.item_type === 'drink');
+    const drinks = nrows.filter(r => r.item_type === 'drink' && (r.target_role || 'bartender') === 'bartender'); // busser → bar drinks
     const blocks = [...blockLabels(drinks, c), '*'];
     const sides = [...Object.keys(c.sides), '*'];
     const toast = Object.fromEntries((toastRows || []).map(t => [`${t.side}|${t.hour_block}`, t.drink_count]));

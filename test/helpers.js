@@ -23,7 +23,7 @@ async function boot() {
   await db.query(fs.readFileSync(path.join(__dirname, '..', 'supabase', 'schema.sql'), 'utf8'));
   // Supabase grants table privileges to anon by default; row-level security must still block them.
   await db.query('grant all on all tables in schema public to anon, authenticated');
-  await db.query(`select st_bootstrap_manager('mgr', 'Manager One', '9999')`);
+  await db.query(`select st_bootstrap_manager('Manager One', '999999')`);
 
   const { app, pool } = createApp(dbUrl(name));
   const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
@@ -34,15 +34,18 @@ async function boot() {
     const body = await res.json().catch(() => null);
     return { status: res.status, body, code: body && (body.hint || body.error) };
   }
-  async function login(username, pin, side) {
-    const r = await rpc('st_login', { p_username: username, p_pin: pin, p_side: side || null });
-    if (r.status !== 200 || r.body.error) throw new Error(`login ${username}: ${JSON.stringify(r.body)}`);
+  // PIN-only login. Test staff PINs: manager 999999, busser1 1111, runner1 2222, host1 3333, barw 4444, barl 5555.
+  async function login(pin, side) {
+    const r = await rpc('st_login', { p_pin: pin, p_side: side || null });
+    if (r.status !== 200 || r.body.error) throw new Error(`login ${pin}: ${JSON.stringify(r.body)}`);
     const token = r.body.token;
-    return { token, user: r.body.user, call: (fn, args = {}) => rpc(fn, { p_token: token, ...args }) };
+    const who = { token, user: r.body.user, call: (fn, args = {}) => rpc(fn, { p_token: token, ...args }) };
+    return who;
   }
-  const mgr = await login('mgr', '9999');
-  for (const [u, role] of [['busser1', 'busser'], ['runner1', 'runner'], ['host1', 'host'], ['barw', 'bartender'], ['barl', 'bartender']]) {
-    const r = await mgr.call('st_staff_save', { p_id: null, p_username: u, p_display_name: u, p_role: role, p_pin: '1234', p_active: true });
+  const mgr = await login('999999');
+  await mgr.call('st_switch', { p_role: 'manager', p_side: null }); // managers pick a dashboard after login
+  for (const [u, role, pin] of [['busser1', 'busser', '1111'], ['runner1', 'runner', '2222'], ['host1', 'host', '3333'], ['barw', 'bartender', '4444'], ['barl', 'bartender', '5555']]) {
+    const r = await mgr.call('st_staff_save', { p_id: null, p_display_name: u, p_dashboards: [role], p_pin: pin, p_active: true });
     if (r.status !== 200 || r.body.error) throw new Error(JSON.stringify(r.body));
   }
 
@@ -55,8 +58,17 @@ async function boot() {
   return { base, db, rpc, login, mgr, close };
 }
 
-const send = (who, section, side, item_type, item_text, extra = {}) =>
-  who.call('st_create_request', { p_section: section, p_side: side, p_auto_side: extra.auto_side ?? side, p_item_type: item_type,
-    p_item_text: item_text, p_transcript_raw: extra.transcript_raw ?? null, p_client_key: extra.client_key ?? null });
+// Busser → bar drink for one side.
+const drink = (who, side, text, extra = {}) =>
+  who.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: side, p_item_type: 'drink',
+    p_item_text: text, p_quantity: 1, p_transcript_raw: extra.transcript_raw ?? null, p_client_key: extra.client_key ?? null });
+// Runner → host for a section (+ seat). side = the section's side.
+const toHost = (who, section, seat, side, text, extra = {}) =>
+  who.call('st_create_request', { p_target: 'host', p_section: section, p_seat: seat, p_side: side, p_item_type: extra.item_type ?? 'other',
+    p_item_text: text, p_quantity: 1, p_transcript_raw: extra.transcript_raw ?? null, p_client_key: extra.client_key ?? null });
+// Bartender → busser supplies: items = [['Ice', 2], ...]
+const supplies = (who, items, extra = {}) =>
+  who.call('st_create_supplies', { p_items: items.map(([item_text, quantity]) => ({ item_text, quantity })),
+    p_client_key: extra.client_key ?? null, p_side: extra.side ?? null, p_transcript_raw: null });
 
-module.exports = { boot, send };
+module.exports = { boot, drink, toHost, supplies };

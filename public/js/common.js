@@ -13,7 +13,9 @@
   const USER_KEY = 'servtek_user';
   let clockOffset = 0; // serverNow - deviceNow, ms
 
-  ServTek.HOME = { busser: 'entry.html', runner: 'entry.html', bartender: 'bar.html', host: 'host.html', manager: 'manager.html' };
+  ServTek.HOME = { busser: 'busser.html', runner: 'runner.html', bartender: 'bar.html', host: 'host.html', manager: 'manager.html' };
+  ServTek.DASH_LABEL = { busser: 'Busser', runner: 'Runner', host: 'Host', bartender: 'Bartender', manager: 'Manager' };
+  ServTek.home = u => (u && u.role ? ServTek.HOME[u.role] : 'index.html?pick=1');
   ServTek.serverNow = () => Date.now() + clockOffset;
   ServTek.syncClock = iso => { if (iso) clockOffset = Date.parse(iso) - Date.now(); };
   ServTek.configured = () => !!SB.url && !/YOUR-PROJECT/.test(SB.url) && !!SB.anonKey && !/YOUR-ANON/.test(SB.anonKey);
@@ -57,14 +59,97 @@
     throw err;
   };
 
-  // Checks the login for this page; sends the person to their own screen if the role doesn't match.
-  ServTek.requirePage = async function (roles) {
+  // Checks the login for this page (one dashboard). Someone allowed on this dashboard but using another
+  // is switched over (bartender needs a side, so goes through the picker); anyone else goes to their own.
+  ServTek.requirePage = async function (role) {
     if (!ServTek.token()) { toLogin(); throw new Error('Not logged in'); }
     let me;
     try { me = await ServTek.rpc('st_me'); localStorage.setItem(USER_KEY, JSON.stringify(me)); }
     catch (e) { if (!e.network) throw e; me = ServTek.user(); if (!me) throw e; } // offline: keep last known screen
-    if (roles && !roles.includes(me.role)) { location.replace(ServTek.HOME[me.role]); throw new Error('Wrong screen'); }
+    if (me.role !== role) {
+      if ((me.dashboards || []).includes(role) && role !== 'bartender') {
+        me = (await ServTek.rpc('st_switch', { p_role: role, p_side: null })).user;
+        localStorage.setItem(USER_KEY, JSON.stringify(me));
+      } else { location.replace(ServTek.home(me)); throw new Error('Wrong screen'); }
+    }
+    ServTek.me = me;
+    mountSwitcher(me);
     return me;
+  };
+
+  // Switch this device to another dashboard (bartender: pass a side).
+  ServTek.switchTo = async function (role, side) {
+    const r = await ServTek.rpc('st_switch', { p_role: role, p_side: side || null });
+    localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    location.replace(ServTek.HOME[role]);
+  };
+
+  // "Dashboards" button in the header for anyone with more than one dashboard (managers have all).
+  function mountSwitcher(me) {
+    const slot = document.querySelector('.dash-slot');
+    if (!slot) return;
+    slot.innerHTML = `<button type="button" class="pin-btn">my pin</button>` + ((me.dashboards || []).length > 1
+      ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '');
+    slot.querySelector('.pin-btn').onclick = () => ServTek.openChangePin(me);
+    const d = slot.querySelector('.dash-btn'); if (d) d.onclick = () => ServTek.openDashboardPicker(me, false);
+  }
+  // Change my PIN: current PIN, then the new one twice. Other devices with this login are logged out.
+  ServTek.openChangePin = function (me) {
+    const el = document.createElement('div'); el.className = 'overlay'; el.id = 'pin-picker';
+    const min = (me.dashboards || []).includes('manager') ? 6 : 4;
+    el.innerHTML = `<form class="overlay-box pin-form" autocomplete="off">
+      <h2>change my pin</h2>
+      <p class="note">${ServTek.esc(me.display_name)} · ${min}–8 digits. your pin is how ServTek knows who sent and finished each request, so don’t share it.</p>
+      <input name="cur" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="current pin" required>
+      <input name="new1" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="new pin" required>
+      <input name="new2" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="new pin again" required>
+      <div class="error" data-err></div>
+      <button type="submit" class="btn-primary">save new pin</button>
+      <button type="button" class="btn-plain" data-close>cancel</button>
+    </form>`;
+    document.body.appendChild(el);
+    const f = el.querySelector('form'), err = el.querySelector('[data-err]');
+    el.querySelector('[data-close]').onclick = () => el.remove();
+    f.onsubmit = async e => {
+      e.preventDefault(); err.textContent = '';
+      if (f.new1.value !== f.new2.value) { err.textContent = 'the new pins don’t match'; return; }
+      try {
+        await ServTek.rpc('st_change_pin', { p_current: f.cur.value, p_new: f.new1.value });
+        f.innerHTML = '<h2>pin changed</h2><p class="note">use the new pin next time you log in. other devices using your login were logged out.</p><button type="button" class="btn-primary" data-close>ok</button>';
+        f.querySelector('[data-close]').onclick = () => el.remove();
+      } catch (x) { err.textContent = x.network ? 'no connection' : x.message; }
+    };
+    f.cur.focus();
+  };
+  // Full-screen picker: one big button per dashboard; bartender then asks for the bar side.
+  ServTek.openDashboardPicker = async function (me, required) {
+    const config = await ServTek.loadConfig().catch(() => null);
+    let el = document.getElementById('dash-picker');
+    if (!el) { el = document.createElement('div'); el.id = 'dash-picker'; el.className = 'overlay'; document.body.appendChild(el); }
+    const sides = config ? Object.entries(config.sides) : [];
+    const draw = (askSide) => {
+      el.innerHTML = `<div class="overlay-box">
+        <h2>${askSide ? 'which bar side is this ipad?' : 'open a dashboard'}</h2>
+        ${askSide
+          ? sides.map(([id, s]) => `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('')
+          : (me.dashboards || []).map(d => `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-dash="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}
+        <div class="error" id="dash-error"></div>
+        ${askSide ? '<button type="button" class="btn-plain" data-back>back</button>'
+          : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}
+      </div>`;
+    };
+    draw(false);
+    el.onclick = async e => {
+      const t = e.target.closest('button'); if (!t) return;
+      try {
+        if (t.dataset.close !== undefined) el.remove();
+        else if (t.dataset.logout !== undefined) ServTek.logout();
+        else if (t.dataset.back !== undefined) draw(false);
+        else if (t.dataset.dash === 'bartender') draw(true);
+        else if (t.dataset.dash) await ServTek.switchTo(t.dataset.dash);
+        else if (t.dataset.side) await ServTek.switchTo('bartender', t.dataset.side);
+      } catch (err) { const m = el.querySelector('#dash-error'); if (m) m.textContent = err.message; }
+    };
   };
 
   ServTek.logout = async () => { try { await ServTek.rpc('st_logout', {}, { timeoutMs: 3000 }); } catch {} ServTek.clearSession(); location.replace('index.html'); };
@@ -74,12 +159,14 @@
   ServTek.loadConfig = async function () {
     const get = async f => { const r = await fetch(`config/${f}`, { cache: 'no-cache' }); if (!r.ok) throw new Error(`config/${f}: ${r.status}`); return r.json(); };
     try {
-      const [c, d] = await Promise.all([get('servtek.config.json'), get('drinks.json')]);
+      const [c, d, sup] = await Promise.all([get('servtek.config.json'), get('drinks.json'), get('supplies.json')]);
       if (!c.sides || !Array.isArray(c.sections) || !Array.isArray(d.drinks)) throw new Error('config is missing sides, sections or drinks');
       for (const s of c.sections) if (!c.sides[s.side]) throw new Error(`section "${s.id}" maps to unknown side "${s.side}"`);
       lastConfig = {
         sides: Object.fromEntries(Object.entries(c.sides).map(([id, s]) => [id, { label: s.label, header: s.header || s.label }])),
-        sections: c.sections.map(s => ({ id: s.id, label: s.label, seats: s.seats || '', side: s.side })),
+        sections: c.sections.map(s => ({ id: s.id, label: s.label, seats: s.seats || '', side: s.side,
+          seat_list: Array.isArray(s.seat_list) ? s.seat_list.map(String) : [] })),
+        supplies: (sup.supplies || []).map(x => (typeof x === 'string' ? x : x.name)).filter(Boolean),
         drinks: d.drinks.map(x => ({ name: x.name, quick: !!x.quick, aliases: x.aliases || [] })),
         timezone: c.timezone || 'America/New_York',
         hour_blocks: c.hour_blocks || [],
@@ -104,7 +191,7 @@
 
   // Adds display labels and presence to a snapshot from st_queue.
   ServTek.enrich = function (snap, config) {
-    if (snap.overdue_minutes) config.overdue_minutes = snap.overdue_minutes;
+    if (snap.overdue_minutes) { config.overdue_minutes = snap.overdue_minutes; ServTek.overdueMinutes = snap.overdue_minutes; }
     const sectionLabel = Object.fromEntries(config.sections.map(s => [s.id, s.label]));
     snap.requests = snap.requests.map(r => ({
       ...r, section_label: sectionLabel[r.section] || r.section, side_label: config.sides[r.side]?.label || r.side,
@@ -112,6 +199,67 @@
     snap.presence = Object.fromEntries(Object.keys(config.sides).map(id => [id, (snap.staffed_sides || []).includes(id)]));
     snap.covering_sides = (snap.covering_sides || []).filter(Boolean);
     return snap;
+  };
+
+  // ---------- request display ----------
+  // "2 × Ice" for supplies (always with a count), "Margarita" otherwise unless quantity > 1.
+  ServTek.itemLabel = r => ((r.target_role === 'busser' || (r.quantity || 1) > 1) ? `${r.quantity || 1} × ` : '') + r.item_text;
+  // Where it is for: section + seat for runner requests, the bar side otherwise.
+  ServTek.where = r => {
+    if (r.target_role === 'host') {
+      const sec = r.section_label || r.section || '';
+      if (!r.seat) return sec;
+      return /^\d+$/.test(r.seat) ? `${sec} ${r.seat}` : `${sec} · ${r.seat}`;
+    }
+    return r.side_label || r.side || '';
+  };
+  ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser' };
+
+  // One request row with a live timer. opts.done / opts.dispatch add those buttons.
+  ServTek.rowHtml = (r, { done = true, dispatch = false, meta = '', connected = true, pending = false, flow = false } = {}) => {
+    const lateOk = !(r.target_role === 'host' && r.dispatched_at);
+    const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
+    const dis = connected && !pending ? '' : 'disabled';
+    const parts = [flow && `<span class="flow">${ServTek.esc(ServTek.FLOW_LABEL[r.target_role] || '')}</span>`,
+      ServTek.where(r) && `<span class="where">${ServTek.esc(ServTek.where(r))}</span>`,
+      r.covering && `<span class="tag cover">covering</span>`,
+      r.created_by_name && `<span>from ${ServTek.esc(r.created_by_name)}</span>`,
+      r.target_role === 'host' && r.dispatched_at && `<span class="tag sent">dispatched</span>`,
+      meta, `<span class="tag late">late</span>`].filter(Boolean).join('');
+    return `<li class="req ${late ? 'late' : ''} ${pending ? 'pending' : ''} ${r.covering ? 'covering' : ''}" data-id="${r.id}" data-created="${ServTek.esc(r.created_at)}" data-lateok="${lateOk ? 1 : 0}">
+      <div class="main"><div class="item">${ServTek.esc(ServTek.itemLabel(r))}</div><div class="meta">${parts}</div></div>
+      <div class="time">${ServTek.elapsed(r.created_at)}</div>
+      <div class="acts">
+        ${dispatch && !r.dispatched_at ? `<button type="button" class="act-dispatch" data-dispatch="${r.id}" ${dis}>dispatch</button>` : ''}
+        ${done ? `<button type="button" class="act-done" data-done="${r.id}" ${dis}>done</button>` : ''}
+      </div></li>`;
+  };
+  // Every row on every screen: tick the timer each second and turn red once overdue.
+  setInterval(() => {
+    document.querySelectorAll('li.req[data-created]').forEach(li => {
+      const t = li.querySelector('.time'); if (t) t.textContent = ServTek.elapsed(li.dataset.created);
+      if (li.dataset.lateok === '1') li.classList.toggle('late', ServTek.ageMs(li.dataset.created) > (ServTek.overdueMinutes || 3) * 60000);
+    });
+  }, 1000);
+
+  // DONE / DISPATCH buttons inside a container. onChange(id, result|null) after each attempt.
+  ServTek.bindActions = (container, { isConnected, onFlash, onChange }) => {
+    const pending = new Set();
+    container.addEventListener('click', async e => {
+      const b = e.target.closest('[data-done],[data-dispatch]'); if (!b) return;
+      const isDone = b.dataset.done !== undefined;
+      const id = Number(isDone ? b.dataset.done : b.dataset.dispatch);
+      if (pending.has(id) || !isConnected()) return;
+      pending.add(id); b.disabled = true; b.closest('li')?.classList.add('pending');
+      try {
+        const res = await ServTek.rpc(isDone ? 'st_complete' : 'st_dispatch', { p_id: id });
+        ServTek.notifyChanged();
+        onChange && onChange(id, isDone ? 'done' : 'dispatched', res.request);
+      } catch (err) {
+        if (err.status === 409) onChange && onChange(id, 'gone', null); // already done on another device
+        else { b.disabled = false; b.closest('li')?.classList.remove('pending'); onFlash && onFlash(`${isDone ? 'done' : 'dispatch'} didn’t save — ${ServTek.esc(err.message)}. tap again.`); }
+      } finally { pending.delete(id); }
+    });
   };
 
   // ---------- helpers ----------

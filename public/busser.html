@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ServTek">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<title>ServTek · Busser</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="busser">
+<div id="conn-banner" class="conn-banner hidden"></div>
+<header class="topbar">
+  <span class="brand">ServTek</span>
+  <h1 class="page-title">busser</h1>
+  <span class="who" id="who"></span>
+  <span class="dash-slot"></span>
+  <button class="logout" type="button" onclick="ServTek.logout()">log out</button>
+</header>
+<main class="two-col">
+  <section class="col">
+    <h2 class="label">bar needs <span class="count" id="sup-count"></span></h2>
+    <ul class="reqs" id="supplies"></ul>
+    <p class="hint" id="supplies-empty">nothing needed. supply requests from both bars show here.</p>
+  </section>
+  <section class="col">
+    <h2 class="label">drink to the bar</h2>
+    <div class="sides" id="sides"></div>
+    <div class="textrow">
+      <textarea id="drink-text" placeholder="type or tap mic — e.g. 2 margaritas no salt" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
+      <button class="mic" id="drink-mic" type="button" aria-label="Dictate"><span class="dot"></span><span class="mic-label">mic</span></button>
+    </div>
+    <div class="type-line" id="drink-note"></div>
+    <div class="suggest hidden" id="drink-suggest"></div>
+    <button class="send" id="send" type="button">send to bartender</button>
+    <h2 class="label">my drink requests</h2>
+    <ul class="reqs" id="mine"></ul>
+    <p class="hint" id="mine-empty">drinks you send show here with a timer until the bartender taps done.</p>
+  </section>
+</main>
+<div class="flash hidden" id="flash"></div>
+<script src="supabase-config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/common.js"></script>
+<script src="js/match.js"></script>
+<script src="js/speech.js"></script>
+<script src="js/compose.js"></script>
+<script src="js/busser.js"></script>
+</body>
+</html>

@@ -3,24 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0c0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ServTek">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>ServTek · Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body class="manager mgr">
 <div id="conn-banner" class="conn-banner hidden"></div>
 <header class="topbar">
-  <span class="brand">SERVTEK · MANAGER</span>
+  <span class="brand">ServTek</span>
+  <h1 class="page-title">manager</h1>
   <span class="who" id="who"></span>
-  <a href="host.html">Host screen</a>
-  <a href="fallback-sheet.html" target="_blank">Paper sheet</a>
-  <a href="entry.html">Order entry</a>
-  <button class="logout" onclick="ServTek.logout()">Log out</button>
+  <a href="fallback-sheet.html" target="_blank">paper sheet</a>
+  <span class="dash-slot"></span>
+  <button class="logout" type="button" onclick="ServTek.logout()">log out</button>
 </header>
 <nav class="mgr-nav" id="tabs">
   <button data-tab="live" class="active">Live<span class="badge hidden" id="late-badge"></span></button>
@@ -38,9 +42,11 @@
 
   <section id="tab-live">
     <div class="presence" id="presence" style="padding:0 0 8px"></div>
-    <h2 class="sec">Escalated — over <span class="ovm">3</span> min, not dispatched</h2>
+    <h2 class="sec">logged in now</h2>
+    <div class="who-list" id="who-list"></div>
+    <h2 class="sec">late — over <span class="ovm">3</span> min</h2>
     <div id="escalated"></div>
-    <h2 class="sec">All open requests</h2>
+    <h2 class="sec">all open requests</h2>
     <div id="open"></div>
   </section>
 
@@ -53,7 +59,7 @@
   </section>
 
   <section id="tab-recon" class="hidden">
-    <p class="note">Enter the Toast drink count for the whole night, and by side or hour block if you have it. Empty a box to clear it. Any difference from the ServTek count is flagged red. ServTek counts drink requests, so a request for "two Margarita" counts as 1.</p>
+    <p class="note">enter the toast drink count for the whole night, and by side or hour block if you have it. empty a box to clear it. any difference from the servtek count is flagged red. servtek counts drink requests the busser sent to the bar, so a request for "two margarita" counts as 1.</p>
     <div id="recon"></div>
   </section>
 

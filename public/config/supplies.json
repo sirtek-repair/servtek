@@ -1,0 +1,4 @@
+{
+  "_readme": "Buttons on the bartender's 'need from busser' panel, in this order. Edit on GitHub (pencil icon) and Commit; iPads pick it up within a few minutes. Keep it valid JSON.",
+  "supplies": ["Ice", "Oranges", "Prosecco", "Coke", "Diet Coke", "Ginger Ale", "Tonic Water", "Ginger Beer"]
+}

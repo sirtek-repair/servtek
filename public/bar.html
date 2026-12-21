@@ -3,29 +3,58 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0c0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ServTek">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>ServTek · Bar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body class="bar">
 <div id="conn-banner" class="conn-banner hidden"></div>
-<header class="bar-head">
-  <h1 id="side-header">Bar</h1>
-  <span class="count" id="count"></span>
-  <div class="right"><span id="who"></span><button class="logout" style="background:#222;padding:8px 12px" onclick="ServTek.logout()">Log out</button></div>
+<header class="topbar">
+  <span class="brand">ServTek</span>
+  <h1 class="page-title"><span id="side-header">bar</span></h1>
+  <span class="who" id="who"></span>
+  <span class="dash-slot"></span>
+  <button class="logout" type="button" onclick="ServTek.logout()">log out</button>
 </header>
 <div class="covering-banner hidden" id="covering"></div>
-<ul class="queue" id="queue"></ul>
-<div class="empty hidden" id="empty">No open requests</div>
+<main class="two-col bar-cols">
+  <section class="col">
+    <h2 class="label">drinks <span class="count" id="count"></span></h2>
+    <ul class="reqs big" id="queue"></ul>
+    <div class="empty hidden" id="empty">no open requests</div>
+  </section>
+  <section class="col">
+    <h2 class="label">need from busser</h2>
+    <div class="supply-grid" id="supply-grid"></div>
+    <div class="textrow">
+      <textarea id="sup-text" placeholder="something else? type or tap mic" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
+      <button class="mic" id="sup-mic" type="button" aria-label="Dictate"><span class="dot"></span><span class="mic-label">mic</span></button>
+    </div>
+    <div class="type-line" id="sup-note"></div>
+    <div class="suggest hidden" id="sup-suggest"></div>
+    <div class="qty-row"><span>how many</span><div class="stepper" id="other-qty"></div></div>
+    <button class="send" id="send-sup" type="button">send to busser</button>
+    <h2 class="label">sent to busser</h2>
+    <ul class="reqs" id="sent"></ul>
+    <p class="hint" id="sent-empty">nothing waiting.</p>
+  </section>
+</main>
 <div class="flash hidden" id="flash"></div>
 <script src="supabase-config.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/common.js"></script>
+<script src="js/match.js"></script>
+<script src="js/speech.js"></script>
+<script src="js/compose.js"></script>
 <script src="js/bar.js"></script>
 </body>
 </html>

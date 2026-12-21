@@ -5,7 +5,7 @@
   let config = null, snap = null, connected = false, tab = 'live', flashTimer;
 
   const overdueMs = () => (config?.overdue_minutes || 3) * 60000;
-  const isLate = r => !r.dispatched_at && ServTek.ageMs(r.created_at) > overdueMs();
+  const isLate = r => !(r.target_role === 'host' && r.dispatched_at) && ServTek.ageMs(r.created_at) > overdueMs();
   const dur = s => { if (s == null) return '—'; s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const night = () => $('night').value;
   const localHM = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -30,46 +30,62 @@
 
   async function loadTab() {
     try {
-      if (tab === 'report') await loadReport();
+      if (tab === 'live') await loadWho();
+      else if (tab === 'report') await loadReport();
       else if (tab === 'recon') await loadRecon();
       else if (tab === 'requests') await loadRequests();
       else if (tab === 'staff') renderStaff(await ServTek.rpc('st_staff_list'));
     } catch (e) { flash(`Couldn’t load: ${esc(e.message)}`); }
   }
 
-  // ---------- live ----------
-  function liveRow(r) {
-    const late = isLate(r);
-    const st = r.dispatched_at ? 'dispatched' : late ? 'escalated' : 'open';
-    return `<div class="mrow ${late ? 'late' : ''}">
-      <span class="item">${esc(r.item_text)}</span>
-      <span class="meta">${esc(r.section_label)} · ${esc(r.side_label)} · by ${esc(r.created_by_name)}</span>
-      <span class="st">${st}</span>
-      <span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>
-    </div>`;
-  }
+  // ---------- live: every flow, with DONE (and DISPATCH for runner → host) ----------
+  const FLOWS = [['busser', 'bar → busser (supplies)'], ['bartender', 'busser → bar (drinks)'], ['host', 'runner → host']];
   function renderLive() {
     if (!snap || !config) return;
     const late = snap.requests.filter(isLate);
-    $('late-badge').textContent = `${late.length} LATE`;
+    $('late-badge').textContent = `${late.length} late`;
     $('late-badge').classList.toggle('hidden', !late.length);
-    $('escalated').innerHTML = late.length ? late.map(liveRow).join('') : '<p class="note">Nothing escalated.</p>';
-    $('open').innerHTML = snap.requests.length ? snap.requests.map(liveRow).join('') : '<p class="note">No open requests.</p>';
+    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, dispatch: r.target_role === 'host', connected })).join('')}</ul>`
+      : '<p class="note">nothing late.</p>';
+    $('open').innerHTML = FLOWS.map(([t, label]) => {
+      const rows = snap.requests.filter(r => r.target_role === t);
+      return `<h3 class="sub">${esc(label)} <span class="count">${rows.length || ''}</span></h3>` + (rows.length
+        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { dispatch: t === 'host', connected })).join('')}</ul>` : '<p class="note">none open.</p>');
+    }).join('');
     $('presence').innerHTML = Object.entries(snap.presence || {}).map(([id, on]) =>
-      `<span class="${on ? '' : 'off'}">${esc(config.sides[id]?.label || id)}: ${on ? 'bartender on' : 'NO BARTENDER'}</span>`).join('');
+      `<span class="${on ? '' : 'off'}">${esc(config.sides[id]?.label || id)}: ${on ? 'bartender on' : 'no bartender'}</span>`).join('');
   }
   setInterval(() => {
     if (!snap) return;
-    document.querySelectorAll('#tab-live .time, #tab-requests .time').forEach(t => { t.textContent = ServTek.elapsed(t.dataset.created); });
+    document.querySelectorAll('#tab-requests .time').forEach(t => { if (t.dataset.created) t.textContent = ServTek.elapsed(t.dataset.created); });
     const lateNow = snap.requests.filter(isLate).length;
     if (String(lateNow) !== $('late-badge').textContent.split(' ')[0] && (lateNow || !$('late-badge').classList.contains('hidden'))) renderLive();
   }, 1000);
+  // Who is logged in, on which dashboard (refreshed every 15 s while the live tab is open).
+  const agoMin = iso => Math.floor(ServTek.ageMs(iso) / 60000);
+  async function loadWho() {
+    if (tab !== 'live') return;
+    try {
+      const list = await ServTek.rpc('st_sessions_list');
+      $('who-list').innerHTML = list.length ? list.map(x => {
+        const m = agoMin(x.last_seen);
+        return `<span class="${m >= 2 ? 'idle' : ''}"><b>${esc(x.display_name)}</b> · ${esc(x.role ? ServTek.DASH_LABEL[x.role] : 'picking')}${x.side ? ` · ${esc(config.sides[x.side]?.label || x.side)}` : ''} · ${m < 1 ? 'active now' : `seen ${m} min ago`}</span>`;
+      }).join('') : '<p class="note">nobody logged in.</p>';
+    } catch { /* keep the last list */ }
+  }
+  setInterval(loadWho, 15000);
+
+  ServTek.bindActions($('tab-live'), { isConnected: () => connected, onFlash: h => flash(h), onChange: (id, what, req) => {
+    if (what === 'dispatched' && req) { const r = snap.requests.find(x => x.id === id); if (r) { r.dispatched_at = req.dispatched_at; r.status = req.status; } }
+    else snap.requests = snap.requests.filter(r => r.id !== id);
+    renderLive();
+  } });
 
   // ---------- report ----------
   function table(title, rows) {
     if (!rows.length) return `<h2 class="sec">${esc(title)}</h2><p class="note">No requests.</p>`;
     return `<h2 class="sec">${esc(title)}</h2><div class="tablewrap"><table class="data">
-      <thead><tr class="grp"><th></th><th colspan="3"></th><th colspan="3">Host response</th><th colspan="3">Bartender completion</th></tr>
+      <thead><tr class="grp"><th></th><th colspan="3"></th><th colspan="3">Host dispatch</th><th colspan="3">Time to done</th></tr>
       <tr><th>${esc(title.replace(/^By /, ''))}</th><th>Count</th><th>Done</th><th>Escal.</th>
       <th>n</th><th>Median</th><th>p90</th><th>n</th><th>Median</th><th>p90</th></tr></thead>
       <tbody>${rows.map(s => `<tr><td>${esc(s.label)}</td><td>${s.count}</td><td>${s.done}</td><td>${s.escalated}</td>
@@ -105,11 +121,11 @@
     const o = r.overall;
     $('report').innerHTML = `<div class="cards">
         <div class="card"><div class="k">Requests</div><div class="v">${o.count}</div><div class="s">${o.done} done · ${o.escalated} escalated</div></div>
-        <div class="card"><div class="k">Host response</div><div class="v">${dur(o.host.median)}</div><div class="s">median · p90 ${dur(o.host.p90)} · n ${o.host.n}</div></div>
-        <div class="card"><div class="k">Bartender completion</div><div class="v">${dur(o.bartender.median)}</div><div class="s">median · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
+        <div class="card"><div class="k">Host dispatch</div><div class="v">${dur(o.host.median)}</div><div class="s">median · p90 ${dur(o.host.p90)} · n ${o.host.n}</div></div>
+        <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.median)}</div><div class="s">median · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
       </div>
-      <p class="note">Times are minutes:seconds from when the request was sent. Undone (cancelled) requests are left out.</p>
-      ${table('By section', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('By busser / runner', r.by_staff)}`;
+      <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. undone (cancelled) requests are left out.</p>
+      ${table('By flow', r.by_flow)}${table('By section (runner → host)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('By person', r.by_staff)}`;
   }
 
   // ---------- reconciliation ----------
@@ -152,15 +168,16 @@
     $('requests').innerHTML = requests.length ? requests.slice().reverse().map(r => {
       const heard = r.transcript_raw && r.transcript_raw.trim().toLowerCase() !== r.item_text.trim().toLowerCase()
         ? `<span class="heard">Heard: “${esc(r.transcript_raw)}”</span>` : '';
-      const visit = r.status === 'cancelled' ? '' : `<span class="visit" data-id="${r.id}"><span class="q">Server visited in 5 min?</span>${
+      const visit = r.status === 'cancelled' || r.target_role === 'busser' ? '' : `<span class="visit" data-id="${r.id}"><span class="q">Server visited in 5 min?</span>${
         ['yes', 'no', '10+'].map(a => `<button type="button" data-answer="${a}" class="${r.visit_check === a ? 'on' : ''}">${a}</button>`).join('')}</span>`;
       return `<div class="mrow">
-        <span class="item">${esc(r.item_text)}</span>
-        <span class="meta">${localHM(r.created_at)} · ${esc(r.section_label)} · ${esc(r.side_label)} · by ${esc(r.created_by_name)}</span>
+        <span class="item">${esc(ServTek.itemLabel(r))}</span>
+        <span class="meta">${localHM(r.created_at)} · ${esc(ServTek.FLOW_LABEL[r.target_role] || '')} · ${esc(ServTek.where(r))} · by ${esc(r.created_by_name)}</span>
         <span class="st">${esc(r.status)}</span>
         ${['open', 'escalated', 'dispatched'].includes(r.status)
           ? `<span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>`
-          : `<span class="meta">host ${dur(r.host_response_sec)} · bar ${dur(r.bartender_completion_sec)}</span>`}
+          : `<span class="meta">${r.target_role === 'host' && r.dispatched_at ? `dispatched by ${esc(r.dispatched_by_name)} in ${dur(r.host_response_sec)} · ` : ''}${
+              r.status === 'done' ? `done by ${esc(r.completed_by_name)} in ${dur(r.bartender_completion_sec)}` : r.status === 'cancelled' ? `undone by ${esc(r.cancelled_by_name)}` : ''}</span>`}
         ${visit}${heard}
       </div>`;
     }).join('') : '<p class="note">No requests for this night.</p>';
@@ -175,55 +192,54 @@
     } catch (err) { flash(`Not saved — ${esc(err.message)}`); }
   });
 
-  // ---------- staff (logins and PINs) ----------
+  // ---------- staff: logins, PINs and which dashboards each person can open ----------
   let myId = null;
-  const ROLES = ['busser', 'runner', 'host', 'bartender', 'manager'];
-  const roleSelect = (name, value) => `<select name="${name}">${ROLES.map(r => `<option value="${r}" ${r === value ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+  const DASHES = ['busser', 'runner', 'host', 'bartender', 'manager'];
+  const toggles = (d, self) => `<div class="toggles">${DASHES.map(x => `<label class="toggle"><input type="checkbox" name="dash" value="${x}"
+      ${d.includes(x) ? 'checked' : ''} ${self && x === 'manager' ? 'disabled' : ''}><span>${ServTek.DASH_LABEL[x]}</span></label>`).join('')}</div>`;
+  const picked = el => [...el.querySelectorAll('input[name=dash]')].filter(i => i.checked).map(i => i.value);
   function renderStaff(list) {
     $('staff').innerHTML = `
       <form class="staff-form" id="staff-new" autocomplete="off">
-        <h2 class="sec" style="margin-top:0">Add a person</h2>
-        <input name="display_name" placeholder="Name shown on screens, e.g. Maria" required>
-        <input name="username" placeholder="Login name, e.g. maria" autocapitalize="none" autocorrect="off" required>
-        ${roleSelect('role', 'busser')}
-        <input name="pin" placeholder="PIN (4–8 digits)" inputmode="numeric" pattern="[0-9]{4,8}" required>
-        <button type="submit">Add</button>
+        <h2 class="sec" style="margin-top:0">add a person</h2>
+        <input name="display_name" placeholder="name shown on screens, e.g. Maria" required>
+        <input name="pin" placeholder="pin (4–8 digits, managers 6–8)" inputmode="numeric" pattern="[0-9]{4,8}" required>
+        <div class="full"><div class="k">dashboards they can open</div>${toggles(['busser'], false)}</div>
+        <button type="submit">add</button>
       </form>
-      <div class="tablewrap"><table class="data staff-table">
-        <thead><tr><th>Name</th><th>Login</th><th>Role</th><th>New PIN</th><th>Active</th><th></th></tr></thead>
-        <tbody>${list.map(p => `<tr data-id="${p.id}" class="${p.active ? '' : 'off'}">
-          <td><input name="display_name" value="${esc(p.display_name)}"></td>
-          <td><input name="username" value="${esc(p.username)}" autocapitalize="none"></td>
-          <td>${roleSelect('role', p.role)}</td>
-          <td><input name="pin" placeholder="keep" inputmode="numeric" pattern="[0-9]{4,8}" size="6"></td>
-          <td><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${p.id === myId ? 'disabled' : ''}></td>
-          <td><button type="button" data-save="${p.id}">Save</button></td>
-        </tr>`).join('')}</tbody>
-      </table></div>
-      <p class="note">Turning a login off or changing its PIN logs that person out of every device. Past requests keep their name.</p>`;
+      <p class="note">staff log in with their pin only, so every pin must be different. manager turns on every dashboard and needs a 6–8 digit pin. someone with more than one dashboard picks which one at login and can switch from the dashboards button.</p>
+      <div class="staff-list">${list.map(p => `<div class="staff-card ${p.active ? '' : 'off'}" data-id="${p.id}">
+          <input name="display_name" value="${esc(p.display_name)}" aria-label="name">
+          <input name="pin" placeholder="new pin (blank = keep)" inputmode="numeric" pattern="[0-9]{4,8}" aria-label="new pin">
+          <label class="toggle active-t"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${p.id === myId ? 'disabled' : ''}><span>login on</span></label>
+          <div class="full">${toggles(p.dashboards && p.dashboards.length ? p.dashboards : [p.role], p.id === myId)}</div>
+          <button type="button" data-save="${p.id}">save</button>
+        </div>`).join('')}</div>
+      <p class="note">turning a login off or changing its pin logs that person out of every device. turning a dashboard off sends their device back to the picker. past requests keep their name.</p>`;
   }
   async function saveStaff(fields) {
     try {
       renderStaff(await ServTek.rpc('st_staff_save', fields));
-      flash('Saved.', 'ok', 1500);
-    } catch (err) { flash(`Not saved — ${esc(err.message)}`); }
+      flash('saved.', 'ok', 1500);
+    } catch (err) { flash(`not saved — ${esc(err.message)}`); }
   }
   $('staff').addEventListener('submit', e => {
     if (e.target.id !== 'staff-new') return;
     e.preventDefault();
     const f = new FormData(e.target);
-    saveStaff({ p_id: null, p_username: f.get('username'), p_display_name: f.get('display_name'), p_role: f.get('role'), p_pin: f.get('pin'), p_active: true });
+    saveStaff({ p_id: null, p_display_name: f.get('display_name'), p_dashboards: picked(e.target), p_pin: f.get('pin'), p_active: true });
   });
   $('staff').addEventListener('click', e => {
     const b = e.target.closest('[data-save]'); if (!b) return;
-    const tr = b.closest('tr'), q = n => tr.querySelector(`[name="${n}"]`);
-    saveStaff({ p_id: Number(tr.dataset.id), p_username: q('username').value, p_display_name: q('display_name').value,
-      p_role: q('role').value, p_pin: q('pin').value.trim() || null, p_active: q('active').checked });
+    const card = b.closest('.staff-card'), q = n => card.querySelector(`[name="${n}"]`);
+    const d = picked(card); if (Number(card.dataset.id) === myId && !d.includes('manager')) d.push('manager');
+    saveStaff({ p_id: Number(card.dataset.id), p_display_name: q('display_name').value,
+      p_dashboards: d, p_pin: q('pin').value.trim() || null, p_active: q('active').checked });
   });
 
   // ---------- startup ----------
   (async function init() {
-    const me = await ServTek.requirePage(['manager']);
+    const me = await ServTek.requirePage('manager');
     myId = me.id;
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
@@ -232,6 +248,7 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
+    loadWho();
     reconData().then(r => {
       $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
     }).catch(() => {});

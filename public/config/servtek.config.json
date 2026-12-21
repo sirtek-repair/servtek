@@ -1,5 +1,5 @@
 {
-  "_readme": "ServTek floor config. Edit this file on GitHub (pencil icon) to change side names or the section-to-side mapping, then Commit. The app updates within a few minutes; no code change needed. Keep it valid JSON (check commas). The overdue time (3 min) is set in Supabase: table st_settings, key overdue_minutes.",
+  "_readme": "ServTek floor config. Edit this file on GitHub (pencil icon) to change side names or the section-to-side mapping, then Commit. The app updates within a few minutes; no code change needed. Keep it valid JSON (check commas). The overdue time (3 min) is set in Supabase: table st_settings, key overdue_minutes. seat_list = the exact tables/seats a runner can pick in that section.",
   "sides": {
     "window": {
       "label": "WINDOW SIDE",
@@ -17,31 +17,70 @@
       "id": "tables",
       "label": "TABLES",
       "seats": "T1–T10",
-      "side": "left"
+      "side": "left",
+      "seat_list": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10"
+      ]
     },
     {
       "id": "bar",
       "label": "BAR",
       "seats": "B1–B12",
-      "side": "left"
+      "side": "left",
+      "seat_list": [
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10",
+        "B11",
+        "B12"
+      ]
     },
     {
       "id": "window_tables",
       "label": "WINDOW TABLES",
       "seats": "Window seating",
-      "side": "window"
+      "side": "window",
+      "seat_list": [],
+      "_note": "Add the window table numbers to seat_list, e.g. [\"W1\",\"W2\"]. Empty = runner picks the section only."
     },
     {
       "id": "window_bar",
       "label": "WINDOW BAR",
       "seats": "WB1, WB2",
-      "side": "window"
+      "side": "window",
+      "seat_list": [
+        "WB1",
+        "WB2"
+      ]
     },
     {
       "id": "outdoor",
       "label": "OUTDOOR",
-      "seats": "Outdoor seating",
-      "side": "window"
+      "seats": "Tables 1–4",
+      "side": "window",
+      "seat_list": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "_note": "Tables 1–4 (to confirm)."
     }
   ],
   "timezone": "America/New_York",

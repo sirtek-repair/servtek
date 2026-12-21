@@ -3,68 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0c0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ServTek">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<title>ServTek · Order entry</title>
+<title>ServTek · Moved</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
-<div id="conn-banner" class="conn-banner hidden"></div>
-<header class="topbar">
-  <span class="brand">SERVTEK</span>
-  <span class="who" id="who"></span>
-  <button class="logout" onclick="ServTek.logout()">Log out</button>
-</header>
-<main>
-  <div class="toast-line">Payment stays in Toast</div>
-
-  <div class="label">1 · Section</div>
-  <div class="sections" id="sections"></div>
-  <div class="side-line hidden" id="side-line">
-    <span id="side-text"></span>
-    <button id="side-change" type="button">Change</button>
-  </div>
-
-  <div class="step2 locked" id="step2">
-    <div class="label">2 · Request</div>
-    <p class="hint" id="pick-first">Pick a section first.</p>
-
-    <div class="textrow">
-      <textarea id="text" placeholder="Type or tap MIC — e.g. 2 margaritas no salt" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
-      <button class="mic" id="mic" type="button" aria-label="Dictate"><span class="dot"></span><span id="mic-label">MIC</span></button>
-    </div>
-    <div class="type-line" id="voice-note"></div>
-    <div class="suggest hidden" id="suggest"></div>
-    <div class="type-line">Sends as (tap to change):</div>
-    <div class="presets" id="presets">
-      <button class="tap" data-type="drink">Drink</button>
-      <button class="tap" data-type="food">Food</button>
-      <button class="tap" data-type="other">Other</button>
-    </div>
-    <button class="send tap" id="send" type="button">Send to bartender</button>
-
-    <div class="label">Quick send · one tap</div>
-    <div class="presets">
-      <button class="tap instant" data-type="napkins" data-send="Napkins">Napkins</button>
-      <button class="tap instant" data-type="utensils" data-send="Utensils">Utensils</button>
-      <button class="tap instant" data-type="check" data-send="Check">Check</button>
-    </div>
-  </div>
-
-  <div class="label">My open requests</div>
-  <div id="mine"></div>
-</main>
-<div class="flash hidden" id="flash"></div>
-
-<script src="supabase-config.js"></script>
-<script src="vendor/supabase.js"></script>
-<script src="js/common.js"></script>
-<script src="js/match.js"></script>
-<script src="js/speech.js"></script>
-<script src="js/entry.js"></script>
+<body><main><p>this screen moved. <a href="index.html">open servtek</a></p></main>
+<script src="supabase-config.js"></script><script src="js/common.js"></script>
+<script>location.replace(ServTek.token() && ServTek.user() ? ServTek.home(ServTek.user()) : 'index.html');</script>
 </body>
 </html>

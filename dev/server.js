@@ -35,7 +35,12 @@ function createApp(databaseUrl) {
       return res.status(404).json({ code: 'PGRST202', message: `Could not find the function public.${fn} with those arguments` });
     const used = sig.filter(a => a.name in body);
     const sql = `select public.${fn}(${used.map((a, i) => `${a.name} => $${i + 1}::${a.type}`).join(', ')}) as r`;
-    const params = used.map(a => (body[a.name] !== null && typeof body[a.name] === 'object') ? JSON.stringify(body[a.name]) : body[a.name]);
+    // JSON arrays go to text[] parameters as Postgres arrays (like PostgREST); other objects as JSON text.
+    const params = used.map(a => {
+      const v = body[a.name];
+      if (Array.isArray(v) && /\[\]$/.test(a.type)) return v;
+      return (v !== null && typeof v === 'object') ? JSON.stringify(v) : v;
+    });
     const client = await pool.connect();
     try {
       await client.query('begin');

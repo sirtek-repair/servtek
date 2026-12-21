@@ -1,130 +1,311 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { boot, send } = require('./helpers');
+const { boot, drink, toHost, supplies } = require('./helpers');
 
 let env, busser, runner, host, barW, barL;
 test.before(async () => {
   env = await boot();
-  busser = await env.login('busser1', '1234'); runner = await env.login('runner1', '1234'); host = await env.login('host1', '1234');
-  barW = await env.login('barw', '1234', 'window'); barL = await env.login('barl', '1234', 'left');
+  busser = await env.login('1111'); runner = await env.login('2222'); host = await env.login('3333');
+  barW = await env.login('4444', 'window'); barL = await env.login('5555', 'left');
 });
 test.after(() => env.close());
 const queue = who => who.call('st_queue').then(r => r.body);
+const ids = snap => snap.requests.map(r => r.id);
 const unstaff = side => env.db.query(`update st_sessions set last_seen = now() - interval '1 minute' where side = $1`, [side]);
+const restaff = () => Promise.all([queue(barW), queue(barL)]);
 
-test('busser sends a drink to WINDOW SIDE; timestamps come from the database; devices cannot send times', async () => {
+test('busser sends a drink to WINDOW SIDE: no section, database timestamps, cannot pass a time', async () => {
   const before = Date.now();
-  const r = await send(busser, 'window_tables', 'window', 'drink', 'Margarita');
+  const r = await drink(busser, 'window', 'Margarita');
   assert.equal(r.status, 200);
   const q = r.body.request;
-  assert.equal(q.side, 'window'); assert.equal(q.status, 'open'); assert.equal(q.completed_at, null);
+  assert.equal(q.target_role, 'bartender'); assert.equal(q.side, 'window'); assert.equal(q.section, null); assert.equal(q.item_type, 'drink');
+  assert.equal(q.status, 'open'); assert.equal(q.quantity, 1);
   assert.ok(Math.abs(Date.parse(q.created_at) - before) < 3000);
-  const forged = await busser.call('st_create_request', { p_section: 'bar', p_side: 'left', p_auto_side: 'left', p_item_type: 'drink',
+  const forged = await busser.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: 'left', p_item_type: 'drink',
     p_item_text: 'x', p_created_at: '1999-01-01T00:00:00Z' });
   assert.equal(forged.status, 404, 'there is no way to pass a time');
 });
 
-test('WINDOW SIDE iPad sees only WINDOW SIDE requests, oldest first; DONE removes the row and records completed_at', async () => {
-  await queue(barL); // left iPad checks in → left is staffed
-  const w = (await send(busser, 'window_bar', 'window', 'drink', 'Negroni')).body.request;
-  const l = (await send(busser, 'tables', 'left', 'napkins', 'Napkins')).body.request;
+test('only drinks go to the bar, only from the busser; a side is required', async () => {
+  const food = await busser.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: 'left', p_item_type: 'food', p_item_text: 'Fries' });
+  assert.equal(food.code, 'ST400');
+  assert.equal((await drink(runner, 'left', 'Soda')).code, 'ST403');
+  assert.equal((await drink(barW, 'left', 'Soda')).code, 'ST403');
+  assert.equal((await drink(busser, '', 'Soda')).code, 'ST400');
+  assert.equal((await drink(env.mgr, 'left', 'Soda')).status, 200, 'manager can send too');
+});
+
+test('WINDOW SIDE iPad: its drinks oldest first, its own supply requests; DONE records completed_at', async () => {
+  await restaff();
+  const w = (await drink(busser, 'window', 'Negroni')).body.request;
+  const l = (await drink(busser, 'left', 'Martini')).body.request;
   const snap = await queue(barW);
   assert.equal(snap.side, 'window');
+  assert.ok(ids(snap).includes(w.id) && !ids(snap).includes(l.id));
   assert.ok(snap.requests.every(r => r.side === 'window'));
-  assert.ok(snap.requests.some(r => r.id === w.id) && !snap.requests.some(r => r.id === l.id));
   assert.deepEqual(snap.covering_sides, []);
   const t = snap.requests.map(r => r.created_at); assert.deepEqual(t, [...t].sort());
   assert.equal((await barW.call('st_complete', { p_id: l.id })).code, 'ST403', 'other side is staffed');
   const d = await barW.call('st_complete', { p_id: w.id });
   assert.equal(d.body.request.status, 'done'); assert.ok(d.body.request.completed_at); assert.ok(d.body.request.completed_by);
-  assert.ok(!(await queue(barW)).requests.some(r => r.id === w.id));
+  assert.ok(!ids(await queue(barW)).includes(w.id));
   assert.equal((await barW.call('st_complete', { p_id: w.id })).code, 'ST409');
 });
 
 test('a side with no bartender checked in shows on the other iPad flagged COVERING', async () => {
   await unstaff('left');
-  const r = (await send(busser, 'outdoor', 'left', 'check', 'Check')).body.request;
+  const r = (await drink(busser, 'left', 'Old Fashioned')).body.request;
   const snap = await queue(barW);
   const row = snap.requests.find(x => x.id === r.id);
   assert.equal(row.covering, true);
   assert.ok(snap.covering_sides.includes('left'));
   assert.ok(!snap.staffed_sides.includes('left'));
   assert.equal((await barW.call('st_complete', { p_id: r.id })).status, 200, 'covering iPad can clear it');
+  await restaff();
 });
 
-test('over 3 minutes without DISPATCH escalates; host and manager see it; DISPATCH records database time once', async () => {
-  const r = (await send(busser, 'bar', 'left', 'food', 'Fries')).body.request;
-  await env.db.query(`update st_requests set created_at = now() - interval '3 minutes 5 seconds' where id = $1`, [r.id]);
+test('bartender asks the busser for supplies with quantities; the side comes from the iPad', async () => {
+  const r = await supplies(barW, [['Ice', 2], ['Oranges', 1], ['Ginger Beer', 3]]);
+  assert.equal(r.status, 200);
+  const rows = r.body.requests;
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map(x => [x.item_text, x.quantity, x.side, x.target_role, x.item_type]),
+    [['Ice', 2, 'window', 'busser', 'supply'], ['Oranges', 1, 'window', 'busser', 'supply'], ['Ginger Beer', 3, 'window', 'busser', 'supply']]);
+  // the one busser sees them (all sides); the window bar sees its own; the other bar doesn't
+  const bs = await queue(busser);
+  assert.ok(rows.every(x => ids(bs).includes(x.id)));
+  const ws = ids(await queue(barW)), ls = ids(await queue(barL));
+  assert.ok(rows.every(x => ws.includes(x.id)));
+  assert.ok(!rows.some(x => ls.includes(x.id)));
+  const l = (await supplies(barL, [['Prosecco', 1]])).body.requests[0];
+  assert.equal(l.side, 'left');
+  assert.ok(ids(await queue(busser)).includes(l.id), 'busser sees both sides');
+  // DONE: busser, or the bartender on that side; not the other side's bartender
+  assert.equal((await barL.call('st_complete', { p_id: rows[0].id })).code, 'ST403');
+  assert.equal((await busser.call('st_complete', { p_id: rows[0].id })).status, 200);
+  assert.equal((await barW.call('st_complete', { p_id: rows[1].id })).status, 200);
+  assert.equal((await env.mgr.call('st_complete', { p_id: rows[2].id })).status, 200, 'manager checks off anything');
+});
+
+test('supplies: guard rails and duplicate-safe resend', async () => {
+  assert.equal((await supplies(barW, [['Ice', 0]])).code, 'ST400');
+  assert.equal((await supplies(barW, [['Ice', 100]])).code, 'ST400');
+  assert.equal((await supplies(barW, [['  ', 1]])).code, 'ST400');
+  assert.equal((await supplies(barW, [])).code, 'ST400');
+  assert.equal((await supplies(busser, [['Ice', 1]])).code, 'ST403');
+  assert.equal((await supplies(env.mgr, [['Ice', 1]])).code, 'ST400', 'manager must name the side');
+  assert.equal((await supplies(env.mgr, [['Ice', 1]], { side: 'left' })).body.requests[0].side, 'left');
+  const a = await supplies(barW, [['Coke', 2], ['Tonic Water', 1]], { client_key: 'sup-1' });
+  const b = await supplies(barW, [['Coke', 2], ['Tonic Water', 1]], { client_key: 'sup-1' });
+  assert.equal(b.body.duplicate, true);
+  assert.deepEqual(b.body.requests.map(r => r.id), a.body.requests.map(r => r.id));
+});
+
+test('runner → host with the exact seat; host sees only runner requests; DISPATCH then DONE', async () => {
+  const r = (await toHost(runner, 'bar', 'B11', 'left', 'Ketchup')).body.request;
+  assert.equal(r.target_role, 'host'); assert.equal(r.section, 'bar'); assert.equal(r.seat, 'B11'); assert.equal(r.item_type, 'other');
+  const d = (await drink(busser, 'window', 'Spritz')).body.request;
+  const sup = (await supplies(barW, [['Ice', 1]])).body.requests[0];
   const hs = await queue(host);
-  const row = hs.requests.find(x => x.id === r.id);
-  assert.equal(row.status, 'escalated'); assert.equal(row.overdue, true); assert.ok(row.escalated_at);
-  assert.ok((await queue(env.mgr)).requests.some(x => x.id === r.id && x.status === 'escalated'));
+  assert.ok(ids(hs).includes(r.id));
+  assert.ok(!ids(hs).includes(d.id) && !ids(hs).includes(sup.id), 'host sees runner requests only');
+  assert.ok(hs.requests.every(x => x.target_role === 'host'));
+  assert.ok(!ids(await queue(barW)).includes(r.id) && !ids(await queue(busser)).includes(r.id));
+  assert.equal((await runner.call('st_dispatch', { p_id: r.id })).code, 'ST403');
+  assert.equal((await host.call('st_dispatch', { p_id: d.id })).code, 'ST400', 'drinks are not dispatched');
   const d1 = await host.call('st_dispatch', { p_id: r.id });
   assert.equal(d1.body.request.status, 'dispatched');
   const d2 = await host.call('st_dispatch', { p_id: r.id });
   assert.equal(d2.body.request.dispatched_at, d1.body.request.dispatched_at, 'second tap keeps the first time');
-  assert.equal((await busser.call('st_dispatch', { p_id: r.id })).code, 'ST403');
-  assert.equal((await barW.call('st_dispatch', { p_id: r.id })).code, 'ST403');
+  assert.equal((await barW.call('st_complete', { p_id: r.id })).code, 'ST403');
+  assert.equal((await host.call('st_complete', { p_id: r.id })).body.request.status, 'done');
+  assert.equal((await toHost(runner, '', null, 'left', 'x')).code, 'ST400', 'section required');
+  assert.equal((await toHost(busser, 'bar', 'B1', 'left', 'x')).code, 'ST403');
+  assert.equal((await toHost(runner, 'outdoor', null, 'window', 'Check', { item_type: 'check' })).status, 200, 'seat optional');
 });
 
-test('a dispatched request does not escalate', async () => {
-  const r = (await send(busser, 'bar', 'left', 'drink', 'Water')).body.request;
-  await host.call('st_dispatch', { p_id: r.id });
-  await env.db.query(`update st_requests set created_at = now() - interval '5 minutes' where id = $1`, [r.id]);
-  assert.equal((await queue(host)).requests.find(x => x.id === r.id).status, 'dispatched');
+test('over 3 minutes: a runner request escalates (host + manager see it); a dispatched one does not', async () => {
+  const r = (await toHost(runner, 'tables', 'T4', 'left', 'Fries')).body.request;
+  const k = (await toHost(runner, 'tables', 'T5', 'left', 'Water')).body.request;
+  await host.call('st_dispatch', { p_id: k.id });
+  await env.db.query(`update st_requests set created_at = now() - interval '3 minutes 5 seconds' where id = any($1)`, [[r.id, k.id]]);
+  const hs = await queue(host);
+  const row = hs.requests.find(x => x.id === r.id);
+  assert.equal(row.status, 'escalated'); assert.equal(row.overdue, true); assert.ok(row.escalated_at);
+  assert.equal(hs.requests.find(x => x.id === k.id).status, 'dispatched');
+  assert.ok((await queue(env.mgr)).requests.some(x => x.id === r.id && x.status === 'escalated'));
 });
 
-test('resending with the same client key never creates a duplicate', async () => {
-  const a = await send(busser, 'tables', 'left', 'utensils', 'Utensils', { client_key: 'key-1' });
-  const b = await send(busser, 'tables', 'left', 'utensils', 'Utensils', { client_key: 'key-1' });
+test('everyone can complete what was sent to them or by them; the manager sees and completes everything', async () => {
+  const d = (await drink(busser, 'left', 'Lager')).body.request;
+  const h = (await toHost(runner, 'window_bar', 'WB2', 'window', 'Napkins', { item_type: 'napkins' })).body.request;
+  const m = await queue(env.mgr);
+  assert.ok(ids(m).includes(d.id) && ids(m).includes(h.id));
+  assert.equal((await runner.call('st_complete', { p_id: d.id })).code, 'ST403');
+  assert.equal((await busser.call('st_complete', { p_id: d.id })).status, 200, 'sender can mark it done');
+  assert.equal((await runner.call('st_complete', { p_id: h.id })).status, 200, 'sender can mark it done');
+  const x = (await drink(busser, 'window', 'Cola')).body.request;
+  assert.equal((await env.mgr.call('st_complete', { p_id: x.id })).status, 200);
+});
+
+test('resending with the same client key never creates a duplicate; raw transcript stored', async () => {
+  const a = await drink(busser, 'left', 'two Margarita no salt', { client_key: 'key-1', transcript_raw: 'two marguerites no salt' });
+  const b = await drink(busser, 'left', 'two Margarita no salt', { client_key: 'key-1' });
   assert.equal(a.body.duplicate, false); assert.equal(b.body.duplicate, true);
   assert.equal(a.body.request.id, b.body.request.id);
-});
-
-test('side change is recorded; raw transcript is stored next to the final text', async () => {
-  const r = (await send(busser, 'tables', 'window', 'drink', 'two Margarita no salt', { auto_side: 'left', transcript_raw: 'two marguerites no salt' })).body.request;
-  assert.equal(r.side, 'window'); assert.equal(r.side_overridden, true);
-  assert.equal(r.transcript_raw, 'two marguerites no salt'); assert.equal(r.item_text, 'two Margarita no salt');
+  assert.equal(a.body.request.transcript_raw, 'two marguerites no salt');
 });
 
 test('undo: sender within 10 s only', async () => {
-  const r = (await send(busser, 'bar', 'left', 'drink', 'Soda')).body.request;
+  const r = (await drink(busser, 'left', 'Soda')).body.request;
   assert.equal((await runner.call('st_cancel', { p_id: r.id })).code, 'ST403');
   assert.equal((await busser.call('st_cancel', { p_id: r.id })).body.request.status, 'cancelled');
-  const old = (await send(busser, 'bar', 'left', 'drink', 'Soda')).body.request;
+  const s = (await supplies(barW, [['Coke', 1]])).body.requests[0];
+  assert.equal((await barW.call('st_cancel', { p_id: s.id })).body.request.status, 'cancelled', 'bartender can undo supplies');
+  const old = (await drink(busser, 'left', 'Soda')).body.request;
   await env.db.query(`update st_requests set created_at = now() - interval '11 seconds' where id = $1`, [old.id]);
   assert.equal((await busser.call('st_cancel', { p_id: old.id })).code, 'ST409');
 });
 
-test('busser/runner see only their own open requests', async () => {
-  const mine = (await send(busser, 'window_bar', 'window', 'drink', 'Mine')).body.request;
-  const theirs = (await send(runner, 'window_bar', 'window', 'drink', 'Theirs')).body.request;
-  const s = await queue(busser);
-  assert.ok(s.requests.some(r => r.id === mine.id) && !s.requests.some(r => r.id === theirs.id));
-  assert.ok(s.requests.every(r => r.created_by === busser.user.id));
+test('busser and runner see their own sends, not each other’s', async () => {
+  const mine = (await drink(busser, 'window', 'Mine')).body.request;
+  const theirs = (await toHost(runner, 'window_bar', 'WB1', 'window', 'Theirs')).body.request;
+  const s = await queue(busser), r = await queue(runner);
+  assert.ok(ids(s).includes(mine.id) && !ids(s).includes(theirs.id));
+  assert.ok(ids(r).includes(theirs.id) && !ids(r).includes(mine.id));
+  assert.ok(r.requests.every(x => x.created_by === runner.user.id));
 });
 
-test('roles, login rules and table lockdown', async () => {
-  assert.equal((await send(barW, 'bar', 'left', 'drink', 'x')).code, 'ST403');
-  assert.equal((await busser.call('st_complete', { p_id: 1 })).code, 'ST403');
+test('dashboard access: toggles per person, picker at login, switching, manager opens everything', async () => {
+  const add = await env.mgr.call('st_staff_save', { p_id: null, p_display_name: 'Sam', p_dashboards: ['runner', 'busser'], p_pin: '2468', p_active: true });
+  assert.equal(add.status, 200);
+  const sam = add.body.find(p => p.display_name === 'Sam');
+  assert.deepEqual(sam.dashboards, ['runner', 'busser']);
+  assert.equal(sam.username, undefined, 'no login names any more');
+  const s = await env.login('2468');
+  assert.equal(s.user.role, null, 'two dashboards → picker');
+  assert.deepEqual(s.user.dashboards, ['busser', 'runner']);
+  assert.equal((await s.call('st_queue')).body.requests.length, 0);
+  assert.equal((await drink(s, 'left', 'x')).code, 'ST403', 'nothing works until a dashboard is picked');
+  assert.equal((await s.call('st_switch', { p_role: 'host', p_side: null })).code, 'ST403', 'host not turned on');
+  assert.equal((await s.call('st_switch', { p_role: 'busser', p_side: null })).body.user.role, 'busser');
+  assert.equal((await drink(s, 'left', 'Sam drink')).status, 200);
+  await s.call('st_switch', { p_role: 'runner', p_side: null });
+  assert.equal((await drink(s, 'left', 'x')).code, 'ST403', 'now acting as runner');
+  assert.equal((await toHost(s, 'bar', 'B2', 'left', 'Sam ask')).status, 200);
+  // turning a dashboard off sends a device using it back to the picker
+  await env.mgr.call('st_staff_save', { p_id: sam.id, p_display_name: 'Sam', p_dashboards: ['busser'], p_pin: null, p_active: true });
+  assert.equal((await s.call('st_me')).body.role, null);
+  const s2 = await env.login('2468');
+  assert.equal(s2.user.role, 'busser', 'one dashboard → straight in');
+  // manager: every dashboard; switching to bartender needs a side and makes that side staffed
+  const m = await env.login('999999');
+  assert.deepEqual(m.user.dashboards, ['busser', 'runner', 'host', 'bartender', 'manager']);
+  assert.equal(m.user.role, null, 'manager picks a dashboard at login');
+  assert.equal((await m.call('st_switch', { p_role: 'bartender', p_side: null })).code, 'ST_SIDE');
+  await unstaff('left');
+  assert.ok(!(await queue(barW)).staffed_sides.includes('left'));
+  assert.equal((await m.call('st_switch', { p_role: 'bartender', p_side: 'left' })).body.user.side, 'left');
+  await queue(m);
+  assert.ok((await queue(barW)).staffed_sides.includes('left'), 'manager working the bar counts as that side’s bartender');
+  assert.equal((await m.call('st_requests_between', { p_from: '2026-01-01T00:00:00Z', p_to: '2026-01-02T00:00:00Z' })).code, 'ST403', 'acting as bartender now');
+  await m.call('st_switch', { p_role: 'manager', p_side: null });
+  assert.ok(!(await queue(barW)).staffed_sides.includes('left'));
+  assert.equal((await m.call('st_requests_between', { p_from: '2026-01-01T00:00:00Z', p_to: '2026-01-02T00:00:00Z' })).status, 200);
+  await restaff();
+});
+
+test('staff guard rails: dashboards, unique PINs, 6–8 digit manager PINs, own manager access', async () => {
+  const save = f => env.mgr.call('st_staff_save', { p_id: null, p_display_name: 'Zed', p_pin: '1357', p_active: true, ...f });
+  assert.equal((await save({ p_dashboards: [] })).code, 'ST400');
+  assert.equal((await save({ p_dashboards: ['busser', 'chef'] })).code, 'ST400');
+  assert.equal((await save({ p_dashboards: ['busser'], p_display_name: '  ' })).code, 'ST400', 'name required');
+  const dup = await save({ p_dashboards: ['busser'], p_pin: '1111' });
+  assert.equal(dup.code, 'ST400'); assert.match(dup.body.message, /already used/);
+  assert.equal((await save({ p_dashboards: ['busser', 'manager'], p_pin: '13579' })).code, 'ST400', 'manager PIN too short');
+  const ok = await save({ p_dashboards: ['busser', 'manager'], p_pin: '135790' });
+  assert.equal(ok.status, 200);
+  // giving someone manager access needs a new long PIN
+  const zed2 = (await save({ p_display_name: 'Zed Two', p_dashboards: ['busser'], p_pin: '8642' })).body.find(p => p.display_name === 'Zed Two');
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: zed2.id, p_display_name: 'Zed Two', p_dashboards: ['busser', 'manager'], p_pin: null, p_active: true })).code, 'ST400');
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: zed2.id, p_display_name: 'Zed Two', p_dashboards: ['busser', 'manager'], p_pin: '864200', p_active: true })).status, 200);
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: env.mgr.user.id, p_display_name: 'M', p_dashboards: ['host'], p_pin: null, p_active: true })).code, 'ST400');
+  assert.equal((await host.call('st_staff_save', { p_id: null, p_display_name: 'x', p_dashboards: ['busser'], p_pin: '9753', p_active: true })).code, 'ST403');
+  // a turned-off person's PIN can be reused; turning them back on then needs a new PIN
+  const off = (await save({ p_display_name: 'Off', p_dashboards: ['runner'], p_pin: '7777' })).body.find(p => p.display_name === 'Off');
+  await env.mgr.call('st_staff_save', { p_id: off.id, p_display_name: 'Off', p_dashboards: ['runner'], p_pin: null, p_active: false });
+  assert.equal((await save({ p_display_name: 'New', p_dashboards: ['runner'], p_pin: '7777' })).status, 200);
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: off.id, p_display_name: 'Off', p_dashboards: ['runner'], p_pin: null, p_active: true })).code, 'ST400');
+});
+
+test('PIN-only login rules and table lockdown', async () => {
   assert.equal((await env.rpc('st_queue', { p_token: 'nope' })).code, 'ST401');
-  assert.equal((await env.rpc('st_login', { p_username: 'barw', p_pin: '1234', p_side: null })).code, 'ST_SIDE');
-  assert.equal((await env.rpc('st_login', { p_username: 'busser1', p_pin: '0000', p_side: null })).code, 'ST401');
+  assert.equal((await env.rpc('st_login', { p_pin: '4444', p_side: null })).code, 'ST_SIDE');
+  assert.equal((await env.rpc('st_login', { p_pin: '4444', p_side: 'window' })).body.user.display_name, 'barw');
+  const bad = await env.rpc('st_login', { p_pin: '0000', p_side: null });
+  assert.equal(bad.code, 'ST401'); assert.equal(bad.body.message, 'Wrong PIN');
   assert.equal((await busser.call('st_requests_between', { p_from: '2026-01-01T00:00:00Z', p_to: '2026-01-02T00:00:00Z' })).code, 'ST403');
-  assert.equal((await env.rpc('st_bootstrap_manager', { p_username: 'x', p_display_name: 'x', p_pin: '1234' })).status, 401, 'setup function not callable by devices');
-  // Direct table access with the public key: row-level security returns nothing and blocks writes.
+  assert.equal((await env.rpc('st_bootstrap_manager', { p_display_name: 'x', p_pin: '123456' })).status, 401, 'setup function not callable by devices');
   await env.db.query('begin; set local role anon');
   const rows = await env.db.query('select * from st_requests');
   const staff = await env.db.query('select * from st_staff');
+  const settings = await env.db.query('select * from st_settings');
   await assert.rejects(env.db.query(`insert into st_requests (section, side, item_type, item_text, created_by) values ('a','b','drink','x',1)`));
   await env.db.query('rollback');
-  assert.equal(rows.rowCount, 0); assert.equal(staff.rowCount, 0);
+  assert.equal(rows.rowCount, 0); assert.equal(staff.rowCount, 0); assert.equal(settings.rowCount, 0, 'PIN secret not readable');
 });
 
-test('logout ends the session; 10 wrong PINs lock the name for 10 minutes', async () => {
-  const s = await env.login('runner1', '1234');
+test('people added before PIN-only login still get in with their old PIN', async () => {
+  await env.db.query(`insert into st_staff (display_name, role, dashboards, pin_hash) values ('Legacy', 'busser', '{busser}', extensions.crypt('6060', extensions.gen_salt('bf')))`);
+  const s = await env.login('6060');
+  assert.equal(s.user.display_name, 'Legacy'); assert.equal(s.user.role, 'busser');
+  const { rows } = await env.db.query(`select pin_key from st_staff where display_name = 'Legacy'`);
+  assert.ok(rows[0].pin_key, 'lookup key stored after first login');
+  assert.equal((await env.login('6060')).user.display_name, 'Legacy');
+});
+
+test('logout ends the session; 20 wrong PINs in 5 minutes pause logins', async () => {
+  const s = await env.login('2222');
   await s.call('st_logout');
   assert.equal((await s.call('st_queue')).code, 'ST401');
-  for (let i = 0; i < 10; i++) await env.rpc('st_login', { p_username: 'host1', p_pin: '0000', p_side: null });
-  assert.equal((await env.rpc('st_login', { p_username: 'host1', p_pin: '1234', p_side: null })).code, 'ST429');
+  await env.db.query('delete from st_login_failures');
+  for (let i = 0; i < 20; i++) await env.rpc('st_login', { p_pin: '0000', p_side: null });
+  assert.equal((await env.rpc('st_login', { p_pin: '3333', p_side: null })).code, 'ST429');
+  await env.db.query(`update st_login_failures set failed_at = now() - interval '6 minutes'`);
+  assert.equal((await env.rpc('st_login', { p_pin: '3333', p_side: null })).status, 200, 'works again after 5 minutes');
+});
+
+test('anyone changes their own PIN; other devices are logged out; rules still apply', async () => {
+  const add = await env.mgr.call('st_staff_save', { p_id: null, p_display_name: 'Pat', p_dashboards: ['busser'], p_pin: '4040', p_active: true });
+  assert.equal(add.status, 200);
+  const a = await env.login('4040'), b = await env.login('4040');
+  const wrong = await a.call('st_change_pin', { p_current: '0000', p_new: '5050' });
+  assert.equal(wrong.code, 'ST401');
+  assert.equal((await a.call('st_change_pin', { p_current: '4040', p_new: '1111' })).code, 'ST400', 'PIN taken');
+  assert.equal((await a.call('st_change_pin', { p_current: '4040', p_new: '12' })).code, 'ST400');
+  assert.equal((await a.call('st_change_pin', { p_current: '4040', p_new: '5050' })).body.ok, true);
+  assert.equal((await a.call('st_queue')).status, 200, 'this device stays logged in');
+  assert.equal((await b.call('st_queue')).code, 'ST401', 'other devices logged out');
+  assert.equal((await env.rpc('st_login', { p_pin: '4040', p_side: null })).code, 'ST401');
+  assert.equal((await env.login('5050')).user.display_name, 'Pat');
+  // managers keep 6–8 digits
+  const m = await env.login('999999');
+  assert.equal((await m.call('st_change_pin', { p_current: '999999', p_new: '4321' })).code, 'ST400');
+});
+
+test('accountability: manager sees who is logged in and who sent, dispatched, finished or undid each request', async () => {
+  const list = (await env.mgr.call('st_sessions_list')).body;
+  const names = list.map(x => x.display_name);
+  assert.ok(names.includes('busser1') && names.includes('barw') && names.includes('host1'));
+  const bw = list.find(x => x.display_name === 'barw');
+  assert.equal(bw.role, 'bartender'); assert.equal(bw.side, 'window'); assert.ok(bw.last_seen);
+  assert.equal((await host.call('st_sessions_list')).code, 'ST403');
+  const r = (await toHost(runner, 'tables', 'T9', 'left', 'Bread')).body.request;
+  await host.call('st_dispatch', { p_id: r.id }); await host.call('st_complete', { p_id: r.id });
+  const u = (await drink(busser, 'left', 'Oops')).body.request; await busser.call('st_cancel', { p_id: u.id });
+  const rows = (await env.mgr.call('st_requests_between', { p_from: new Date(Date.now() - 3600e3).toISOString(), p_to: new Date(Date.now() + 3600e3).toISOString() })).body;
+  const rr = rows.find(x => x.id === r.id), uu = rows.find(x => x.id === u.id);
+  assert.equal(rr.created_by_name, 'runner1'); assert.equal(rr.dispatched_by_name, 'host1'); assert.equal(rr.completed_by_name, 'host1');
+  assert.equal(uu.cancelled_by_name, 'busser1');
 });

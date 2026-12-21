@@ -17,12 +17,12 @@
 <body>
 <button class="print" onclick="window.print()">Print</button>
 <h1>ServTek — paper fallback</h1>
-<p>Use only if ServTek is down. One line per request. Payment stays in Toast. Night: ____________</p>
+<p>Use only if ServTek is down. One line per request. Flow: <b>D</b> = busser drink → bar, <b>S</b> = bar supply → busser, <b>R</b> = runner → host. Night: ____________</p>
 <ul id="legend"><li>Loading section → side list…</li></ul>
-<table><thead><tr><th style="width:12%">Time</th><th style="width:18%">Section</th><th style="width:16%">Side</th><th>Item</th><th style="width:12%">Done (time)</th><th style="width:10%">Initials</th></tr></thead>
+<table><thead><tr><th style="width:10%">Time</th><th style="width:7%">Flow</th><th style="width:18%">Section / seat</th><th style="width:14%">Side</th><th>Item (qty)</th><th style="width:12%">Done (time)</th><th style="width:10%">Initials</th></tr></thead>
 <tbody id="rows"></tbody></table>
 <script>
-  document.getElementById('rows').innerHTML = '<tr><td></td><td></td><td></td><td></td><td></td><td></td></tr>'.repeat(22);
+  document.getElementById('rows').innerHTML = '<tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>'.repeat(22);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   fetch('config/servtek.config.json', { cache: 'no-cache' }).then(r => r.json()).then(c => {
     document.getElementById('legend').innerHTML = c.sections.map(s =>

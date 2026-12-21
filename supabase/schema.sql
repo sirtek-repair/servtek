@@ -20,6 +20,9 @@ create table if not exists st_settings (
 );
 insert into st_settings (key, value) values ('overdue_minutes', '3'), ('session_hours', '16')
   on conflict (key) do nothing;
+-- Secret used to look a PIN up (PIN-only login). Never leaves the database (row-level security, no policies).
+insert into st_settings (key, value) values ('pin_secret', to_jsonb(encode(extensions.gen_random_bytes(32), 'hex')))
+  on conflict (key) do nothing;
 
 create table if not exists st_staff (
   id           bigint generated always as identity primary key,
@@ -31,6 +34,15 @@ create table if not exists st_staff (
   created_at   timestamptz not null default now()
 );
 create unique index if not exists st_staff_username on st_staff (lower(username));
+-- Which dashboards each person may open (toggled by a manager). Manager access opens every dashboard.
+-- role = their first dashboard, kept for older reports.
+alter table st_staff add column if not exists dashboards text[] not null default '{}';
+-- PIN-only login: each person's PIN is unique. pin_key = keyed hash of the PIN for lookup (null until first
+-- login after the upgrade for people added before it). The username is no longer used.
+alter table st_staff add column if not exists pin_key text;
+alter table st_staff alter column username drop not null;
+create unique index if not exists st_staff_pin_key on st_staff (pin_key) where active;
+update st_staff set dashboards = array[role] where dashboards = '{}';
 
 create table if not exists st_sessions (
   token      text primary key,
@@ -42,6 +54,9 @@ create table if not exists st_sessions (
   ended_at   timestamptz
 );
 create index if not exists st_sessions_staff on st_sessions (staff_id);
+-- The dashboard this device is using right now (null = still picking one).
+alter table st_sessions add column if not exists role text;
+update st_sessions ss set role = s.role from st_staff s where s.id = ss.staff_id and ss.role is null and ss.ended_at is null;
 
 create table if not exists st_login_failures (
   id         bigint generated always as identity primary key,
@@ -72,6 +87,23 @@ create table if not exists st_requests (
 );
 create index if not exists st_requests_status  on st_requests (status);
 create index if not exists st_requests_created on st_requests (created_at);
+
+-- Request flows (added after v1; these lines also upgrade an existing database):
+--   target_role 'bartender' : busser  → bar iPad of one side (drinks)
+--   target_role 'host'      : runner  → host (section requests)
+--   target_role 'busser'    : bartender → busser (bar supplies, with a quantity)
+alter table st_requests add column if not exists target_role text not null default 'bartender';
+alter table st_requests add column if not exists quantity integer not null default 1;
+alter table st_requests alter column section drop not null;
+alter table st_requests drop constraint if exists st_requests_item_type_check;
+alter table st_requests add constraint st_requests_item_type_check
+  check (item_type in ('drink','food','napkins','utensils','check','other','supply'));
+alter table st_requests drop constraint if exists st_requests_target_role_check;
+alter table st_requests add constraint st_requests_target_role_check check (target_role in ('bartender','host','busser'));
+alter table st_requests drop constraint if exists st_requests_quantity_check;
+alter table st_requests add constraint st_requests_quantity_check check (quantity between 1 and 99);
+create index if not exists st_requests_target on st_requests (target_role, status);
+alter table st_requests add column if not exists seat text; -- exact table / bar seat for runner requests, e.g. T4, B11
 
 -- Optional "Server visited in 5 min?" — one answer per request, not used for dispatch.
 create table if not exists st_visit_checks (
@@ -109,17 +141,18 @@ create or replace function st_setting_int(k text, dflt int) returns int
 language sql stable as $$ select coalesce((select (value #>> '{}')::int from st_settings where key = k), dflt) $$;
 
 -- Returns the session's staff member, or raises ST401 / ST403.
+drop function if exists st_auth(text, text[]);
 create or replace function st_auth(p_token text, p_roles text[] default null)
-returns table (staff_id bigint, username text, display_name text, role text, side text)
+returns table (staff_id bigint, display_name text, role text, side text)
 language plpgsql security definer set search_path = public, extensions as $$
 declare r record;
 begin
-  select s.id as staff_id, s.username, s.display_name, s.role, ss.side into r
+  select s.id as staff_id, s.display_name, ss.role, ss.side into r
   from st_sessions ss join st_staff s on s.id = ss.staff_id
   where ss.token = p_token and ss.ended_at is null and ss.expires_at > now() and s.active;
   if not found then perform st_err('ST401', 'Not logged in'); end if;
-  if p_roles is not null and not (r.role = any (p_roles)) then perform st_err('ST403', 'Not allowed for your role'); end if;
-  return query select r.staff_id, r.username, r.display_name, r.role, r.side;
+  if p_roles is not null and not (coalesce(r.role, '') = any (p_roles)) then perform st_err('ST403', 'Not allowed for your role'); end if;
+  return query select r.staff_id, r.display_name, r.role, r.side;
 end $$;
 
 create or replace function st_request_json(r st_requests) returns jsonb
@@ -139,36 +172,86 @@ $$;
 create or replace function st_staffed_sides() returns text[]
 language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(distinct ss.side), '{}') from st_sessions ss join st_staff s on s.id = ss.staff_id
-  where s.role = 'bartender' and ss.side is not null and ss.ended_at is null
+  where ss.role = 'bartender' and s.active and ss.side is not null and ss.ended_at is null
     and ss.expires_at > now() and ss.last_seen > now() - interval '20 seconds';
 $$;
 
 -- ---------- login ----------
--- Returns {token, user} on success, or {error, message} for a wrong name/PIN.
-create or replace function st_login(p_username text, p_pin text, p_side text default null)
+create or replace function st_allowed_dashboards(d text[]) returns text[]
+language sql immutable as $$
+  select case when 'manager' = any (d) then array['busser','runner','host','bartender','manager']
+         else array(select x from unnest(array['busser','runner','host','bartender','manager']) x where x = any (d)) end;
+$$;
+
+create or replace function st_user_json(p_staff bigint, p_role text, p_side text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', s.id, 'display_name', s.display_name,
+    'role', p_role, 'side', p_side, 'dashboards', to_jsonb(st_allowed_dashboards(s.dashboards)))
+  from st_staff s where s.id = p_staff;
+$$;
+
+create or replace function st_pin_key(p_pin text) returns text
+language sql stable security definer set search_path = public, extensions as $$
+  select encode(hmac(p_pin, (select value #>> '{}' from st_settings where key = 'pin_secret'), 'sha256'), 'hex');
+$$;
+
+-- Wrong-PIN throttle key: the device's network address when Supabase passes it, else one shared key.
+create or replace function st_client_key() returns text
+language sql stable as $$
+  select coalesce(nullif(trim(split_part(coalesce(
+    nullif(current_setting('request.headers', true), '')::json->>'x-forwarded-for', ''), ',', 1)), ''), 'all');
+$$;
+
+-- PIN-only login. Returns {token, user} on success, or {error, message} for a wrong PIN.
+-- Someone with one dashboard goes straight to it; with several, user.role is null until st_switch picks one.
+drop function if exists st_login(text,text,text);
+create or replace function st_login(p_pin text, p_side text default null)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare s st_staff; tok text; hrs int := st_setting_int('session_hours', 16);
+declare s st_staff; tok text; hrs int := st_setting_int('session_hours', 16); allowed text[]; role_ text; side_ text;
+  pin text := trim(coalesce(p_pin, '')); k text := st_pin_key(trim(coalesce(p_pin, ''))); ck text := st_client_key(); n int;
 begin
-  if (select count(*) from st_login_failures where lower(username) = lower(trim(p_username))
-        and failed_at > now() - interval '10 minutes') >= 10 then
-    perform st_err('ST429', 'Too many wrong PINs. Wait 10 minutes or ask a manager.');
+  if (select count(*) from st_login_failures where username = ck and failed_at > now() - interval '5 minutes') >= 20 then
+    perform st_err('ST429', 'Too many wrong PINs. Wait 5 minutes or ask a manager.');
   end if;
-  select * into s from st_staff where lower(username) = lower(trim(p_username)) and active;
-  if not found or s.pin_hash <> crypt(coalesce(p_pin, ''), s.pin_hash) then
+  select * into s from st_staff where pin_key = k and active;
+  if not found and pin ~ '^\d{4,8}$' then
+    -- people added before PIN-only login: check their PIN once, then store the lookup key
+    select count(*) into n from st_staff where pin_key is null and active and pin_hash = crypt(pin, pin_hash);
+    if n > 1 then perform st_err('ST409', 'Two people share this PIN. A manager needs to change one of them.'); end if;
+    select * into s from st_staff where pin_key is null and active and pin_hash = crypt(pin, pin_hash);
+    if found then update st_staff set pin_key = k where id = s.id; end if;
+  end if;
+  if s.id is null then
     -- Returned, not raised: raising would roll back this failure record and the lockout would never trigger.
-    insert into st_login_failures (username) values (lower(trim(coalesce(p_username, ''))));
-    return jsonb_build_object('error', 'ST401', 'message', 'Wrong name or PIN');
+    insert into st_login_failures (username) values (ck);
+    return jsonb_build_object('error', 'ST401', 'message', 'Wrong PIN');
   end if;
-  if s.role = 'bartender' and coalesce(p_side, '') = '' then
-    perform st_err('ST_SIDE', 'Pick the bar side for this iPad');
+  allowed := st_allowed_dashboards(s.dashboards);
+  if cardinality(allowed) = 0 then perform st_err('ST403', 'No dashboards are turned on for you. Ask a manager.'); end if;
+  if cardinality(allowed) = 1 then role_ := allowed[1]; end if;
+  if role_ = 'bartender' then
+    if coalesce(p_side, '') = '' then perform st_err('ST_SIDE', 'Pick the bar side for this iPad'); end if;
+    side_ := left(p_side, 40);
   end if;
-  delete from st_login_failures where lower(username) = lower(s.username);
   tok := encode(gen_random_bytes(32), 'hex');
-  insert into st_sessions (token, staff_id, side, expires_at)
-    values (tok, s.id, case when s.role = 'bartender' then left(p_side, 40) end, now() + make_interval(hours => hrs));
-  return jsonb_build_object('token', tok, 'user', jsonb_build_object(
-    'id', s.id, 'username', s.username, 'display_name', s.display_name, 'role', s.role,
-    'side', case when s.role = 'bartender' then left(p_side, 40) end));
+  insert into st_sessions (token, staff_id, role, side, expires_at) values (tok, s.id, role_, side_, now() + make_interval(hours => hrs));
+  return jsonb_build_object('token', tok, 'user', st_user_json(s.id, role_, side_));
+end $$;
+
+-- Switch this device to another dashboard the person is allowed to use (bartender needs a side).
+create or replace function st_switch(p_token text, p_role text, p_side text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; d text[]; side_ text;
+begin
+  select * into a from st_auth(p_token);
+  select st_allowed_dashboards(dashboards) into d from st_staff where id = a.staff_id;
+  if not (coalesce(p_role, '') = any (d)) then perform st_err('ST403', 'That dashboard isn’t turned on for you'); end if;
+  if p_role = 'bartender' then
+    if coalesce(trim(p_side), '') = '' then perform st_err('ST_SIDE', 'Pick the bar side for this iPad'); end if;
+    side_ := left(p_side, 40);
+  end if;
+  update st_sessions set role = p_role, side = side_, last_seen = now() where token = p_token;
+  return jsonb_build_object('user', st_user_json(a.staff_id, p_role, side_));
 end $$;
 
 create or replace function st_logout(p_token text) returns void
@@ -181,11 +264,16 @@ language plpgsql security definer set search_path = public as $$
 declare a record;
 begin
   select * into a from st_auth(p_token);
-  return jsonb_build_object('id', a.staff_id, 'username', a.username, 'display_name', a.display_name, 'role', a.role, 'side', a.side);
+  return st_user_json(a.staff_id, a.role, a.side);
 end $$;
 
 -- ---------- live queue (also the device check-in / heartbeat) ----------
--- Returns the same "snapshot" each screen renders, scoped to the caller's role.
+-- Returns the same "snapshot" each screen renders, scoped to the caller's role:
+--   bartender: drinks for their side (+ sides with no bartender, flagged covering) and their side's supply requests
+--   busser:    every supply request from the bars + the drinks they sent
+--   runner:    the requests they sent to the host
+--   host:      requests sent to the host
+--   manager:   everything
 create or replace function st_queue(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record; staffed text[]; reqs jsonb; covering text[] := '{}'; all_sides text[];
@@ -201,15 +289,23 @@ begin
   from st_requests r where r.status in ('open', 'escalated', 'dispatched');
 
   if a.role = 'bartender' then
-    -- Sides seen on active requests or logged-in iPads; a side with no bartender is covered here.
     select coalesce(array_agg(distinct x), '{}') into all_sides from (
-      select side as x from st_requests where status in ('open','escalated','dispatched')
+      select side as x from st_requests where status in ('open','escalated','dispatched') and target_role = 'bartender'
       union select unnest(staffed)) q;
     select coalesce(array_agg(x), '{}') into covering from unnest(all_sides) x where x <> a.side and not (x = any (staffed));
-    select coalesce(jsonb_agg(e || jsonb_build_object('covering', e->>'side' <> a.side)), '[]') into reqs
-      from jsonb_array_elements(reqs) e where e->>'side' = a.side or e->>'side' = any (covering);
-  elsif a.role in ('busser', 'runner') then
+    select coalesce(jsonb_agg(e || jsonb_build_object('covering', e->>'target_role' = 'bartender' and e->>'side' <> a.side)), '[]') into reqs
+      from jsonb_array_elements(reqs) e
+      where (e->>'target_role' = 'bartender' and (e->>'side' = a.side or e->>'side' = any (covering)))
+         or (e->>'target_role' = 'busser' and e->>'side' = a.side);
+  elsif a.role = 'busser' then
+    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e
+      where e->>'target_role' = 'busser' or (e->>'created_by')::bigint = a.staff_id;
+  elsif a.role = 'runner' then
     select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e where (e->>'created_by')::bigint = a.staff_id;
+  elsif a.role = 'host' then
+    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e where e->>'target_role' = 'host';
+  elsif a.role is distinct from 'manager' then
+    reqs := '[]'; -- no dashboard picked yet: nothing
   end if;
 
   return jsonb_build_object('type', 'snapshot', 'server_now', now(), 'requests', reqs,
@@ -218,25 +314,74 @@ begin
 end $$;
 
 -- ---------- request actions ----------
-create or replace function st_create_request(p_token text, p_section text, p_side text, p_auto_side text,
-  p_item_type text, p_item_text text, p_transcript_raw text default null, p_client_key text default null)
+drop function if exists st_create_request(text,text,text,text,text,text,text,text);
+drop function if exists st_create_request(text,text,text,text,text,text,int,text,text);
+
+-- Busser → bartender (p_target 'bartender': a drink for one bar side, no section)
+-- Runner → host      (p_target 'host': a section request; p_side is that section's side, for reports)
+create or replace function st_create_request(p_token text, p_target text, p_section text, p_seat text, p_side text,
+  p_item_type text, p_item_text text, p_quantity int default 1, p_transcript_raw text default null, p_client_key text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare a record; r st_requests; txt text := left(trim(coalesce(p_item_text, '')), 200);
+declare a record; r st_requests; txt text := left(trim(coalesce(p_item_text, '')), 200); sec text := nullif(trim(coalesce(p_section, '')), '');
+  seat_ text := nullif(trim(coalesce(p_seat, '')), '');
 begin
   select * into a from st_auth(p_token, array['busser','runner','manager']);
-  if coalesce(trim(p_section), '') = '' or length(p_section) > 40 then perform st_err('ST400', 'Unknown section'); end if;
-  if coalesce(trim(p_side), '') = '' or length(p_side) > 40 then perform st_err('ST400', 'Unknown side'); end if;
+  if p_target = 'bartender' then
+    if a.role not in ('busser','manager') then perform st_err('ST403', 'Only the busser sends drinks to the bar'); end if;
+    if p_item_type <> 'drink' then perform st_err('ST400', 'Requests to the bar are drinks'); end if;
+    sec := null; seat_ := null;
+  elsif p_target = 'host' then
+    if a.role not in ('runner','manager') then perform st_err('ST403', 'Only runners send requests to the host'); end if;
+    if sec is null or length(sec) > 40 then perform st_err('ST400', 'Pick a section'); end if;
+    if length(seat_) > 20 then perform st_err('ST400', 'Seat name is too long'); end if;
+    if p_item_type not in ('drink','food','napkins','utensils','check','other') then perform st_err('ST400', 'Unknown item type'); end if;
+  else
+    perform st_err('ST400', 'Unknown destination');
+  end if;
+  if coalesce(trim(p_side), '') = '' or length(p_side) > 40 then perform st_err('ST400', 'Pick a side'); end if;
   if txt = '' then perform st_err('ST400', 'Item text is empty'); end if;
+  if coalesce(p_quantity, 1) not between 1 and 99 then perform st_err('ST400', 'Quantity must be 1–99'); end if;
   if p_client_key is not null then
     select * into r from st_requests where client_key = left(p_client_key, 64);
     if found then return jsonb_build_object('request', st_request_json(r), 'duplicate', true); end if;
   end if;
-  insert into st_requests (section, side, side_overridden, item_type, item_text, transcript_raw, created_by, client_key)
-    values (p_section, p_side, p_side is distinct from p_auto_side, p_item_type, txt, left(p_transcript_raw, 1000), a.staff_id, left(p_client_key, 64))
+  insert into st_requests (target_role, section, seat, side, item_type, item_text, quantity, transcript_raw, created_by, client_key)
+    values (p_target, sec, seat_, p_side, p_item_type, txt, coalesce(p_quantity, 1), left(p_transcript_raw, 1000), a.staff_id, left(p_client_key, 64))
     returning * into r;
   return jsonb_build_object('request', st_request_json(r), 'duplicate', false, 'undo_ms', 10000);
-exception when check_violation then
-  perform st_err('ST400', 'Unknown item type'); return null;
+end $$;
+
+-- Bartender → busser: several supplies in one tap, e.g. [{"item_text":"Ice","quantity":2},{"item_text":"Oranges","quantity":1}].
+-- The side is the bartender iPad's side (a manager passes p_side).
+create or replace function st_create_supplies(p_token text, p_items jsonb, p_client_key text default null, p_side text default null,
+  p_transcript_raw text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare a record; side_ text; it jsonb; i int := 0; r st_requests; out jsonb := '[]'; key text; txt text; qty int;
+begin
+  select * into a from st_auth(p_token, array['bartender','manager']);
+  side_ := case when a.role = 'bartender' then a.side else nullif(trim(coalesce(p_side, '')), '') end;
+  if side_ is null then perform st_err('ST400', 'Pick a side'); end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then perform st_err('ST400', 'Nothing to send'); end if;
+  if jsonb_array_length(p_items) > 30 then perform st_err('ST400', 'Too many items at once'); end if;
+  if p_client_key is not null and exists (select 1 from st_requests where client_key = left(p_client_key, 56) || ':0') then
+    select coalesce(jsonb_agg(st_request_json(x) order by x.id), '[]') into out from st_requests x where x.client_key like left(p_client_key, 56) || ':%';
+    return jsonb_build_object('requests', out, 'duplicate', true);
+  end if;
+  for it in select * from jsonb_array_elements(p_items) loop
+    txt := left(trim(coalesce(it->>'item_text', '')), 200);
+    qty := coalesce((it->>'quantity')::int, 1);
+    if txt = '' then perform st_err('ST400', 'An item is empty'); end if;
+    if qty not between 1 and 99 then perform st_err('ST400', 'Quantity must be 1–99'); end if;
+    key := case when p_client_key is null then null else left(p_client_key, 56) || ':' || i end;
+    insert into st_requests (target_role, section, side, item_type, item_text, quantity, transcript_raw, created_by, client_key)
+      values ('busser', null, side_, 'supply', txt, qty, case when i = 0 then left(p_transcript_raw, 1000) end, a.staff_id, key)
+      returning * into r;
+    out := out || jsonb_build_array(st_request_json(r));
+    i := i + 1;
+  end loop;
+  return jsonb_build_object('requests', out, 'duplicate', false, 'undo_ms', 10000);
+exception when invalid_text_representation then
+  perform st_err('ST400', 'Quantity must be a number'); return null;
 end $$;
 
 create or replace function st_active_request(p_id bigint) returns st_requests
@@ -249,37 +394,43 @@ begin
   return r;
 end $$;
 
+-- DONE: the manager, whoever sent it, or whoever it was sent to.
 create or replace function st_complete(p_token text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a record; r st_requests;
+declare a record; r st_requests; ok boolean;
 begin
-  select * into a from st_auth(p_token, array['bartender','manager']);
+  select * into a from st_auth(p_token);
   r := st_active_request(p_id);
-  if a.role = 'bartender' and r.side <> a.side and r.side = any (st_staffed_sides()) then
-    perform st_err('ST403', 'Request belongs to another side');
-  end if;
+  ok := a.role = 'manager' or r.created_by = a.staff_id
+     or (r.target_role = 'bartender' and a.role = 'bartender' and (r.side = a.side or not (r.side = any (st_staffed_sides()))))
+     or (r.target_role = 'busser' and a.role = 'busser')
+     or (r.target_role = 'busser' and a.role = 'bartender' and r.side = a.side)
+     or (r.target_role = 'host' and a.role = 'host');
+  if not ok then perform st_err('ST403', 'This request isn’t yours to complete'); end if;
   update st_requests set status = 'done', completed_at = now(), completed_by = a.staff_id where id = p_id returning * into r;
   return jsonb_build_object('request', st_request_json(r));
 end $$;
 
+-- DISPATCH: host calls a server over for a runner request (keeps the first time).
 create or replace function st_dispatch(p_token text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record; r st_requests;
 begin
   select * into a from st_auth(p_token, array['host','manager']);
   r := st_active_request(p_id);
+  if r.target_role <> 'host' then perform st_err('ST400', 'Only requests sent to the host are dispatched'); end if;
   if r.dispatched_at is null then
     update st_requests set status = 'dispatched', dispatched_at = now(), dispatched_by = a.staff_id where id = p_id returning * into r;
   end if;
   return jsonb_build_object('request', st_request_json(r));
 end $$;
 
--- Undo a mistaken one-tap send: sender only, within 10 seconds, before dispatch. Managers any time.
+-- Undo a mistaken send: sender only, within 10 seconds, before dispatch. Managers any time.
 create or replace function st_cancel(p_token text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record; r st_requests;
 begin
-  select * into a from st_auth(p_token, array['busser','runner','manager']);
+  select * into a from st_auth(p_token);
   r := st_active_request(p_id);
   if a.role <> 'manager' then
     if r.created_by <> a.staff_id then perform st_err('ST403', 'Only the sender can undo'); end if;
@@ -313,9 +464,10 @@ begin
   perform st_auth(p_token, array['manager']);
   if p_to - p_from > interval '4 days' then perform st_err('ST400', 'Range too large'); end if;
   return (select coalesce(jsonb_agg(st_request_json(r) || jsonb_build_object(
-      'created_by_role', (select role from st_staff where id = r.created_by),
+      'created_by_role', case r.target_role when 'bartender' then 'busser' when 'host' then 'runner' else 'bartender' end,
       'dispatched_by_name', (select display_name from st_staff where id = r.dispatched_by),
       'completed_by_name', (select display_name from st_staff where id = r.completed_by),
+      'cancelled_by_name', (select display_name from st_staff where id = r.cancelled_by),
       'visit_check', (select answer from st_visit_checks v where v.request_id = r.id))
     order by r.created_at, r.id), '[]')
     from st_requests r where r.created_at >= p_from and r.created_at < p_to);
@@ -350,47 +502,124 @@ create or replace function st_staff_list(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
   perform st_auth(p_token, array['manager']);
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'username', username, 'display_name', display_name,
-            'role', role, 'active', active) order by active desc, role, lower(display_name)), '[]') from st_staff);
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'display_name', display_name,
+            'role', role, 'dashboards', to_jsonb(dashboards), 'active', active)
+            order by active desc, ('manager' = any (dashboards)) desc, lower(display_name)), '[]') from st_staff);
 end $$;
 
--- Add a person (p_id null) or update one. p_pin null = keep the current PIN.
-create or replace function st_staff_save(p_token text, p_id bigint, p_username text, p_display_name text,
-  p_role text, p_pin text, p_active boolean) returns jsonb
+-- PIN rules: 4–8 digits; 6–8 for anyone with manager access (they can see the night's data); unique per person.
+create or replace function st_check_pin(p_pin text, p_manager boolean, p_except bigint) returns void
 language plpgsql security definer set search_path = public, extensions as $$
-declare a record; uname text := lower(trim(coalesce(p_username, '')));
+begin
+  if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PIN must be 4–8 digits'); end if;
+  if p_manager and p_pin !~ '^\d{6,8}$' then perform st_err('ST400', 'Manager PINs must be 6–8 digits'); end if;
+  if exists (select 1 from st_staff where active and id is distinct from p_except
+               and (pin_key = st_pin_key(p_pin) or (pin_key is null and pin_hash = crypt(p_pin, pin_hash)))) then
+    perform st_err('ST400', 'That PIN is already used by someone. Pick another.');
+  end if;
+end $$;
+
+drop function if exists st_staff_save(text,bigint,text,text,text[],text,boolean);
+drop function if exists st_staff_save(text,bigint,text,text,text,text,boolean);
+-- Add a person (p_id null) or update one. p_dashboards = the dashboards they may open. p_pin null = keep the current PIN.
+create or replace function st_staff_save(p_token text, p_id bigint, p_display_name text,
+  p_dashboards text[], p_pin text, p_active boolean) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare a record; nm text := left(trim(coalesce(p_display_name, '')), 40); d text[]; old st_staff; pin text := nullif(trim(coalesce(p_pin, '')), '');
 begin
   select * into a from st_auth(p_token, array['manager']);
-  if uname !~ '^[a-z0-9._-]{2,30}$' then perform st_err('ST400', 'Login name: 2–30 letters, numbers, dot, dash or underscore'); end if;
-  if p_role not in ('busser','runner','host','bartender','manager') then perform st_err('ST400', 'Unknown role'); end if;
-  if p_pin is not null and p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PIN must be 4–8 digits'); end if;
-  if p_id = a.staff_id and (not p_active or p_role <> 'manager') then perform st_err('ST400', 'You can’t turn off or demote your own login'); end if;
-  if exists (select 1 from st_staff where lower(username) = uname and id is distinct from p_id) then perform st_err('ST400', 'That login name is taken'); end if;
+  d := array(select x from unnest(array['manager','bartender','host','runner','busser']) x where x = any (coalesce(p_dashboards, '{}')));
+  if nm = '' then perform st_err('ST400', 'Enter a name'); end if;
+  if cardinality(d) = 0 then perform st_err('ST400', 'Turn on at least one dashboard'); end if;
+  if cardinality(d) <> cardinality(array(select distinct x from unnest(coalesce(p_dashboards, '{}')) x)) then
+    perform st_err('ST400', 'Unknown dashboard');
+  end if;
+  if p_id = a.staff_id and (not coalesce(p_active, true) or not ('manager' = any (d))) then
+    perform st_err('ST400', 'You can’t turn off your own login or your own manager access');
+  end if;
   if p_id is null then
-    if p_pin is null then perform st_err('ST400', 'A new person needs a PIN'); end if;
-    insert into st_staff (username, display_name, role, pin_hash, active)
-      values (uname, coalesce(nullif(trim(p_display_name), ''), uname), p_role, crypt(p_pin, gen_salt('bf')), coalesce(p_active, true));
+    if pin is null then perform st_err('ST400', 'A new person needs a PIN'); end if;
+    perform st_check_pin(pin, 'manager' = any (d), null);
+    insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, active)
+      values (nm, d[1], d, crypt(pin, gen_salt('bf')), st_pin_key(pin), coalesce(p_active, true));
   else
-    update st_staff set username = uname, display_name = coalesce(nullif(trim(p_display_name), ''), uname), role = p_role,
-      active = coalesce(p_active, true), pin_hash = case when p_pin is null then pin_hash else crypt(p_pin, gen_salt('bf')) end
-    where id = p_id;
+    select * into old from st_staff where id = p_id;
     if not found then perform st_err('ST404', 'No such person'); end if;
-    if not coalesce(p_active, true) or p_pin is not null then
+    if pin is not null then perform st_check_pin(pin, 'manager' = any (d), p_id);
+    elsif 'manager' = any (d) and not ('manager' = any (old.dashboards)) then
+      perform st_err('ST400', 'Turning on manager needs a new 6–8 digit PIN');
+    end if;
+    if coalesce(p_active, true) and not old.active and pin is null then
+      perform st_check_pin_free(p_id); -- turning a login back on: their PIN must still be unique
+    end if;
+    update st_staff set display_name = nm, role = d[1], dashboards = d, active = coalesce(p_active, true),
+      pin_hash = case when pin is null then pin_hash else crypt(pin, gen_salt('bf')) end,
+      pin_key = case when pin is null then pin_key else st_pin_key(pin) end
+    where id = p_id;
+    if not coalesce(p_active, true) or pin is not null then
       update st_sessions set ended_at = now() where staff_id = p_id and ended_at is null; -- log out their devices
+    elsif st_allowed_dashboards(old.dashboards) <> st_allowed_dashboards(d) then
+      -- a device on a dashboard that was just turned off goes back to the dashboard picker
+      update st_sessions set role = null, side = null
+      where staff_id = p_id and ended_at is null and not (coalesce(role, '') = any (st_allowed_dashboards(d)));
     end if;
   end if;
   return st_staff_list(p_token);
 end $$;
 
+create or replace function st_check_pin_free(p_id bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare k text;
+begin
+  select pin_key into k from st_staff where id = p_id;
+  if k is null then perform st_err('ST400', 'Set a new PIN to turn this login back on'); end if;
+  if exists (select 1 from st_staff where active and pin_key = k and id <> p_id) then
+    perform st_err('ST400', 'Someone else now uses this person’s PIN. Set a new PIN to turn them back on.');
+  end if;
+end $$;
+
+-- Who is logged in right now (manager): open sessions with their dashboard, bar side and last check-in.
+create or replace function st_sessions_list(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  perform st_auth(p_token, array['manager']);
+  return (select coalesce(jsonb_agg(jsonb_build_object('staff_id', s.id, 'display_name', s.display_name, 'role', ss.role,
+            'side', ss.side, 'logged_in_at', ss.created_at, 'last_seen', ss.last_seen) order by ss.last_seen desc), '[]')
+    from st_sessions ss join st_staff s on s.id = ss.staff_id
+    where ss.ended_at is null and ss.expires_at > now() and s.active and ss.last_seen > now() - interval '12 hours');
+end $$;
+
+-- Anyone changes their own PIN (current PIN required). Logs out their other devices.
+create or replace function st_change_pin(p_token text, p_current text, p_new text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare a record; s st_staff; pin text := trim(coalesce(p_new, ''));
+begin
+  select * into a from st_auth(p_token);
+  if (select count(*) from st_login_failures where username = st_client_key() and failed_at > now() - interval '5 minutes') >= 20 then
+    perform st_err('ST429', 'Too many wrong PINs. Wait 5 minutes.');
+  end if;
+  select * into s from st_staff where id = a.staff_id;
+  if s.pin_hash <> crypt(trim(coalesce(p_current, '')), s.pin_hash) then
+    insert into st_login_failures (username) values (st_client_key());
+    return jsonb_build_object('error', 'ST401', 'message', 'Current PIN is wrong');
+  end if;
+  perform st_check_pin(pin, 'manager' = any (s.dashboards), s.id);
+  update st_staff set pin_hash = crypt(pin, gen_salt('bf')), pin_key = st_pin_key(pin) where id = s.id;
+  update st_sessions set ended_at = now() where staff_id = s.id and ended_at is null and token <> p_token;
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- First-time setup only: creates the first manager when there are no staff yet.
--- Run in the SQL editor:  select st_bootstrap_manager('yourname', 'Your Name', '123456');
-create or replace function st_bootstrap_manager(p_username text, p_display_name text, p_pin text) returns text
+-- Run in the SQL editor:  select st_bootstrap_manager('Your Name', '123456');   (PIN: 6–8 digits)
+drop function if exists st_bootstrap_manager(text,text,text);
+create or replace function st_bootstrap_manager(p_display_name text, p_pin text) returns text
 language plpgsql security definer set search_path = public, extensions as $$
 begin
   if exists (select 1 from st_staff) then perform st_err('ST409', 'Staff already exist. Use the Staff tab.'); end if;
-  if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PIN must be 4–8 digits'); end if;
-  insert into st_staff (username, display_name, role, pin_hash) values (lower(trim(p_username)), p_display_name, 'manager', crypt(p_pin, gen_salt('bf')));
-  return 'Manager created. Log in to ServTek as ' || lower(trim(p_username));
+  if p_pin !~ '^\d{6,8}$' then perform st_err('ST400', 'Manager PINs must be 6–8 digits'); end if;
+  insert into st_staff (display_name, role, dashboards, pin_hash, pin_key)
+    values (trim(p_display_name), 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin));
+  return 'Manager created. Log in to ServTek with your PIN.';
 end $$;
 
 -- ---------- permissions ----------
@@ -399,11 +628,12 @@ revoke all on all functions in schema public from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     execute 'revoke all on all functions in schema public from anon, authenticated';
-    execute 'grant execute on function st_login(text,text,text), st_logout(text), st_me(text), st_queue(text),
-      st_create_request(text,text,text,text,text,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
+    execute 'grant execute on function st_login(text,text), st_switch(text,text,text), st_logout(text), st_me(text), st_queue(text),
+      st_create_request(text,text,text,text,text,text,text,int,text,text),
+      st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
       st_cancel(text,bigint), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_toast_counts(text,date), st_set_toast_count(text,date,text,text,int), st_staff_list(text),
-      st_staff_save(text,bigint,text,text,text,text,boolean) to anon, authenticated';
+      st_staff_save(text,bigint,text,text[],text,boolean), st_sessions_list(text), st_change_pin(text,text,text) to anon, authenticated';
   end if;
 end $$;
 -- st_bootstrap_manager stays callable only from the SQL editor (database owner).

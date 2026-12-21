@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0c0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,22 +11,24 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>ServTek · Log in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="login-page">
 <div class="login">
-  <h1>ServTek</h1>
-  <p style="color:var(--muted);margin-top:0">Staff only</p>
+  <h1 class="brand">ServTek</h1>
+  <p class="sub">staff only</p>
   <form id="form" autocomplete="off">
-    <input id="username" placeholder="Name" autocapitalize="none" autocorrect="off" required>
-    <input id="pin" placeholder="PIN" type="password" inputmode="numeric" pattern="[0-9]*" required>
+    <input id="pin" placeholder="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required autofocus>
     <div class="error" id="error"></div>
-    <button class="btn-primary" type="submit">Log in</button>
+    <button class="btn-primary" type="submit">log in</button>
   </form>
   <div id="side-pick" class="hidden">
-    <p style="font-size:22px;font-weight:800">Which bar side is this iPad?</p>
+    <h2>which bar side is this ipad?</h2>
     <div id="sides"></div>
-    <button type="button" class="btn-primary" style="background:var(--surface2);color:var(--text)" onclick="location.reload()">Back</button>
+    <button type="button" class="btn-plain" onclick="location.reload()">back</button>
   </div>
 </div>
 <script src="supabase-config.js"></script>
@@ -34,17 +36,24 @@
 <script>
 (function () {
   const $ = id => document.getElementById(id);
+  const pick = /[?&]pick=1/.test(location.search);
   if (!ServTek.configured()) {
     $('error').textContent = 'ServTek isn’t connected to Supabase yet. A manager needs to fill in supabase-config.js.';
-  } else if (ServTek.token() && ServTek.user()) {
-    location.replace(ServTek.HOME[ServTek.user().role] || 'index.html'); // already logged in on this device
+  } else if (ServTek.token()) {
+    // Already logged in on this device: go to the dashboard, or pick one.
+    ServTek.rpc('st_me').then(me => {
+      ServTek.setSession(ServTek.token(), me);
+      if (me.role && !pick) location.replace(ServTek.HOME[me.role]);
+      else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(me, true); }
+    }).catch(e => { if (e.network && ServTek.user()?.role) location.replace(ServTek.HOME[ServTek.user().role]); });
   }
   async function attempt(side) {
     $('error').textContent = '';
     try {
-      const r = await ServTek.rpc('st_login', { p_username: $('username').value, p_pin: $('pin').value, p_side: side || null }, { auth: false });
+      const r = await ServTek.rpc('st_login', { p_pin: $('pin').value, p_side: side || null }, { auth: false });
       ServTek.setSession(r.token, r.user);
-      location.replace(ServTek.HOME[r.user.role]);
+      if (r.user.role) location.replace(ServTek.HOME[r.user.role]);
+      else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(r.user, true); } // several dashboards: pick one
     } catch (e) {
       if (e.code === 'ST_SIDE') {
         const config = await ServTek.loadConfig();
@@ -53,7 +62,8 @@
           `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('');
         return;
       }
-      $('error').textContent = e.network ? 'No connection to ServTek' : e.message;
+      $('error').textContent = e.network ? 'no connection to ServTek' : e.message;
+      $('pin').value = ''; $('pin').focus();
     }
   }
   $('form').addEventListener('submit', e => { e.preventDefault(); attempt(); });

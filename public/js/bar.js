@@ -1,89 +1,91 @@
-// Bartender queue: this side's open requests, oldest first. One big DONE per row.
-// No sound. Rows older than overdue_minutes turn red (plus a LATE tag, so it reads under red bar light).
-// If the other side has no bartender logged in, its requests show here flagged COVERING.
+// Bartender iPad (one bar side).
+//   left  — drinks from the busser for this side, oldest first, one big DONE each. Red + LATE after the
+//           overdue time. If the other side has no bartender logged in, its drinks show here flagged COVERING.
+//   right — "need from busser": supply buttons with − count +, or type / MIC something else, then send.
+//           Below: what this side asked the busser for, with timers, until the busser taps DONE.
 (function () {
   const $ = id => document.getElementById(id);
-  let snap = null, config = null, connected = false;
-  const pending = new Set(); // ids with a DONE in flight
-  let flashTimer;
-
+  let snap = null, config = null, connected = false, sending = false;
+  const counts = {};   // supply name → quantity picked
+  let otherQty = 1;
+  const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
+  const compose = createComposer('sup', { onFlash: m => flash(m, 'info') });
   const sideLabel = id => config?.sides[id]?.label || id;
-  const overdueMs = () => (config?.overdue_minutes || 3) * 60000;
 
-  function flash(html, ms = 4000) {
-    const el = $('flash'); clearTimeout(flashTimer);
-    el.className = 'flash bad'; el.innerHTML = `<span>${html}</span>`;
-    flashTimer = setTimeout(() => el.classList.add('hidden'), ms);
+  const stepper = (key, n) => `<button type="button" class="minus" data-step="${ServTek.esc(key)}" data-d="-1" ${n ? '' : 'disabled'} aria-label="less">−</button>
+    <span class="n">${n}</span><button type="button" class="plus" data-step="${ServTek.esc(key)}" data-d="1" aria-label="more">+</button>`;
+  function renderSupplies() {
+    $('supply-grid').innerHTML = config.supplies.map(name => {
+      const n = counts[name] || 0;
+      return `<div class="supply ${n ? 'on' : ''}"><span class="name">${ServTek.esc(name)}</span><div class="stepper">${stepper(name, n)}</div></div>`;
+    }).join('');
+    $('other-qty').innerHTML = stepper('__other', otherQty).replace(/disabled/, otherQty > 1 ? '' : 'disabled');
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    $('send-sup').disabled = !connected || sending;
+    $('send-sup').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : total ? `send to busser (${total})` : 'send to busser';
   }
-
   function render() {
     if (!snap || !config) return;
-    $('side-header').textContent = config.sides[snap.side]?.header || sideLabel(snap.side);
+    $('side-header').textContent = (config.sides[snap.side]?.header || sideLabel(snap.side)).toLowerCase();
     const cov = Object.keys(config.sides).filter(id => id !== snap.side && !snap.presence[id]);
     $('covering').classList.toggle('hidden', !cov.length);
-    $('covering').textContent = cov.length ? `COVERING ${cov.map(sideLabel).join(' + ')} — no bartender logged in there` : '';
-
-    const rows = snap.requests;
-    $('count').textContent = rows.length ? `${rows.length} open` : '';
-    $('empty').classList.toggle('hidden', rows.length > 0);
-    $('queue').innerHTML = rows.map(r => {
-      const late = ServTek.ageMs(r.created_at) > overdueMs();
-      const cls = ['row', late && 'late', r.covering && 'covering', pending.has(r.id) && 'pending'].filter(Boolean).join(' ');
-      return `<li class="${cls}" data-id="${r.id}">
-        <div class="main">
-          <div class="item">${ServTek.esc(r.item_text)}</div>
-          <div class="meta">
-            <span>${ServTek.esc(r.section_label)}</span>
-            ${r.covering ? `<span class="tag cover">COVERING · ${ServTek.esc(r.side_label)}</span>` : ''}
-            ${late ? '<span class="tag late">LATE</span>' : ''}
-          </div>
-        </div>
-        <div class="time" data-created="${ServTek.esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</div>
-        <button class="done" type="button" data-done="${r.id}" ${connected && !pending.has(r.id) ? '' : 'disabled'}>DONE</button>
-      </li>`;
-    }).join('');
+    $('covering').textContent = cov.length ? `covering ${cov.map(sideLabel).join(' + ')} — no bartender logged in there` : '';
+    const drinks = snap.requests.filter(r => r.target_role === 'bartender');
+    const sent = snap.requests.filter(r => r.target_role === 'busser');
+    $('count').textContent = drinks.length ? `· ${drinks.length} open` : '';
+    $('empty').classList.toggle('hidden', drinks.length > 0);
+    $('queue').innerHTML = drinks.map(r => ServTek.rowHtml(r.covering ? r : { ...r, side_label: '', side: '' }, { connected })).join('');
+    $('sent').innerHTML = sent.map(r => ServTek.rowHtml({ ...r, side_label: '', side: '' }, { connected })).join('');
+    $('sent-empty').classList.toggle('hidden', sent.length > 0);
   }
 
-  // Cheap 1 s tick: update elapsed times; full re-render only when a row crosses the overdue line.
-  setInterval(() => {
-    if (!snap) return;
-    let crossed = false;
-    document.querySelectorAll('.row').forEach(li => {
-      const t = li.querySelector('.time'); t.textContent = ServTek.elapsed(t.dataset.created);
-      if (!li.classList.contains('late') && ServTek.ageMs(t.dataset.created) > overdueMs()) crossed = true;
-    });
-    if (crossed) render();
-  }, 1000);
-
-  $('queue').addEventListener('click', async e => {
-    const b = e.target.closest('[data-done]'); if (!b) return;
-    const id = Number(b.dataset.done);
-    if (pending.has(id) || !connected) return;
-    pending.add(id); render();
-    try {
-      await ServTek.rpc('st_complete', { p_id: id });
-      ServTek.notifyChanged();
-      // Remove right away; the next snapshot confirms it.
-      snap.requests = snap.requests.filter(r => r.id !== id);
-    } catch (err) {
-      if (err.status === 409) snap.requests = snap.requests.filter(r => r.id !== id); // already done elsewhere
-      else flash(`DONE didn’t save — ${ServTek.esc(err.message)}. Tap again.`);
-    } finally { pending.delete(id); render(); }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-step]'); if (!b) return;
+    const key = b.dataset.step, d = Number(b.dataset.d);
+    if (key === '__other') otherQty = Math.min(99, Math.max(1, otherQty + d));
+    else counts[key] = Math.min(99, Math.max(0, (counts[key] || 0) + d));
+    renderSupplies();
   });
 
+  async function sendSupplies(items, key, transcript) {
+    sending = true; renderSupplies();
+    try {
+      const res = await ServTek.rpc('st_create_supplies', { p_items: items, p_client_key: key, p_side: null, p_transcript_raw: transcript });
+      ServTek.notifyChanged();
+      for (const k of Object.keys(counts)) delete counts[k];
+      otherQty = 1; compose.reset();
+      const ids = res.requests.map(r => r.id);
+      flashMsg('ok', `sent to busser: ${items.map(i => `${i.quantity} × ${ServTek.esc(i.item_text)}`).join(', ')}`,
+        { label: 'undo', run: () => undoRequest(ids) }, res.undo_ms || 10000);
+    } catch (e) {
+      flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,
+        e.network ? { label: 'retry', run: () => { hideFlash(); sendSupplies(items, key, transcript); } } : null);
+    } finally { sending = false; renderSupplies(); }
+  }
+  $('send-sup').addEventListener('click', () => {
+    if (sending) return;
+    if (!connected) { flash('not sent — connection lost.'); return; }
+    compose.stop();
+    const items = config.supplies.filter(n => counts[n]).map(n => ({ item_text: n, quantity: counts[n] }));
+    const other = compose.value();
+    if (other) items.push({ item_text: other, quantity: otherQty });
+    if (!items.length) { flash('tap + on what you need, or type / dictate it.', 'info', 2500); return; }
+    sendSupplies(items, ServTek.newKey(), other ? compose.transcript() : null);
+  });
+
+  const onChange = id => { snap.requests = snap.requests.filter(r => r.id !== id); render(); };
+  for (const el of [$('queue'), $('sent')]) ServTek.bindActions(el, { isConnected: () => connected, onFlash: flash, onChange });
+
   (async function init() {
-    const me = await ServTek.requirePage(['bartender']);
+    const me = await ServTek.requirePage('bartender');
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
-    ServTek.watchConfig(c => { config = c; render(); });
+    renderSupplies();
+    ServTek.watchConfig(c => { config = c; renderSupplies(); render(); });
     ServTek.connectLive({
       getConfig: () => config,
-      onStatus: c => {
-        connected = c;
-        ServTek.renderConnBanner(c, 'Showing the last queue loaded. DONE is paused until it reconnects.');
-        render();
-      },
+      onStatus: c => { connected = c; ServTek.renderConnBanner(c, 'showing the last queue loaded. done and sending are paused until it reconnects.'); render(); renderSupplies(); },
       onSnapshot: s => { snap = s; render(); },
     });
-  })().catch(e => flash(`Couldn’t load: ${ServTek.esc(e.message)}`, 10000));
+  })().catch(e => flash(`couldn’t load: ${ServTek.esc(e.message)}`, 'bad', 10000));
 })();

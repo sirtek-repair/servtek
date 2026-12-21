@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ServTek">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<title>ServTek · Runner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="runner">
+<div id="conn-banner" class="conn-banner hidden"></div>
+<header class="topbar">
+  <span class="brand">ServTek</span>
+  <h1 class="page-title">runner</h1>
+  <span class="who" id="who"></span>
+  <span class="dash-slot"></span>
+  <button class="logout" type="button" onclick="ServTek.logout()">log out</button>
+</header>
+<main>
+  <h2 class="label">1 · section</h2>
+  <div class="sections" id="sections"></div>
+  <div id="seat-wrap" class="hidden">
+    <h2 class="label">2 · table / seat</h2>
+    <div class="seats" id="seats"></div>
+  </div>
+  <div class="step2 locked" id="step2">
+    <h2 class="label"><span id="req-num">2</span> · request</h2>
+    <p class="hint" id="pick-first">pick a section first.</p>
+    <div class="textrow">
+      <textarea id="req-text" placeholder="type or tap mic — what does the table need?" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
+      <button class="mic" id="req-mic" type="button" aria-label="Dictate"><span class="dot"></span><span class="mic-label">mic</span></button>
+    </div>
+    <div class="type-line" id="req-note"></div>
+    <div class="suggest hidden" id="req-suggest"></div>
+    <button class="send" id="send" type="button">send to host</button>
+    <h2 class="label">one tap</h2>
+    <div class="presets">
+      <button class="tap" type="button" data-type="napkins" data-send="Napkins">napkins</button>
+      <button class="tap" type="button" data-type="utensils" data-send="Utensils">utensils</button>
+      <button class="tap" type="button" data-type="check" data-send="Check">check</button>
+    </div>
+  </div>
+  <h2 class="label">my requests</h2>
+  <ul class="reqs" id="mine"></ul>
+  <p class="hint" id="mine-empty">requests you send show here with a timer until they’re done.</p>
+</main>
+<div class="flash hidden" id="flash"></div>
+<script src="supabase-config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/common.js"></script>
+<script src="js/match.js"></script>
+<script src="js/speech.js"></script>
+<script src="js/compose.js"></script>
+<script src="js/runner.js"></script>
+</body>
+</html>
