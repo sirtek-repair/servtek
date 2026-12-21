@@ -99,8 +99,8 @@
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
   const toCsv = (header, rows) => [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
-  // Whole minutes, rounded up: 0 s → 0, up to 60 s → 1, 60.5 s → 2.
-  const minutesUp = x => (x == null ? null : Math.ceil(x / 60));
+  // Whole minutes, rounded up, never below 1: up to 60 s → 1, 60.5 s → 2.
+  const minutesUp = x => (x == null ? null : Math.max(1, Math.ceil(x / 60)));
 
   function requestsCsv(nrowsAll, c) {
     const header = ['id', 'night', 'hour_block', 'created_at_utc', 'created_local', 'flow', 'section', 'seat', 'side',

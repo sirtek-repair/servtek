@@ -113,6 +113,6 @@ test('staff: add, rename, reset PIN, turn off (logs them out)', async () => {
   assert.equal(Number(pins.rows[0].n), 0, 'PINs are stored hashed');
 });
 
-test('report times are whole minutes, rounded up', () => {
-  assert.deepEqual([null, 0, 1, 59.4, 60, 60.6, 61, 125].map(R.minutesUp), [null, 0, 1, 1, 1, 2, 2, 3]);
+test('report times are whole minutes, rounded up, starting at 1', () => {
+  assert.deepEqual([null, 0, 1, 59.4, 60, 60.6, 61, 125].map(R.minutesUp), [null, 1, 1, 1, 1, 2, 2, 3]);
 });
