@@ -25,8 +25,8 @@
     $('pick-first').classList.toggle('hidden', !!ready());
     const ok = connected && !sending;
     $('send').disabled = !ok; $('log').disabled = !ok;
-    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'send to host<small>needs a server</small>';
-    $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'log it<small>I’ll handle it</small>';
+    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'needs a server<small>send to host</small>';
+    $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll handle it<small>log it</small>';
   }
   function renderMine() {
     if (!snap) return;
