@@ -33,27 +33,26 @@
     <div class="label">2 · Request</div>
     <p class="hint" id="pick-first">Pick a section first.</p>
 
+    <div class="textrow">
+      <textarea id="text" placeholder="Type or tap MIC — e.g. 2 margaritas no salt" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
+      <button class="mic" id="mic" type="button" aria-label="Dictate"><span class="dot"></span><span id="mic-label">MIC</span></button>
+    </div>
+    <div class="type-line" id="voice-note"></div>
+    <div class="suggest hidden" id="suggest"></div>
+    <div class="type-line">Sends as (tap to change):</div>
     <div class="presets" id="presets">
       <button class="tap" data-type="drink">Drink</button>
       <button class="tap" data-type="food">Food</button>
+      <button class="tap" data-type="other">Other</button>
+    </div>
+    <button class="send tap" id="send" type="button">Send to bartender</button>
+
+    <div class="label">Quick send · one tap</div>
+    <div class="presets">
       <button class="tap instant" data-type="napkins" data-send="Napkins">Napkins</button>
       <button class="tap instant" data-type="utensils" data-send="Utensils">Utensils</button>
       <button class="tap instant" data-type="check" data-send="Check">Check</button>
-      <button class="tap" data-type="other">Other</button>
     </div>
-
-    <div class="label">Drinks · one tap sends</div>
-    <div class="drinks" id="drinks-quick"></div>
-    <div class="drinks more hidden" id="drinks-more" style="margin-top:8px"></div>
-
-    <div class="label">Anything else</div>
-    <div class="textrow">
-      <textarea id="text" placeholder="Type or tap MIC" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
-      <button class="mic" id="mic" type="button" aria-label="Dictate"><span class="dot"></span><span id="mic-label">MIC</span></button>
-    </div>
-    <div class="type-line">Sends as: <b id="type-label">Other</b> <span id="voice-note"></span></div>
-    <div class="suggest hidden" id="suggest"></div>
-    <button class="send tap" id="send" type="button">Send to bartender</button>
   </div>
 
   <div class="label">My open requests</div>

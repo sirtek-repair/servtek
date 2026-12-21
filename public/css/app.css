@@ -51,12 +51,14 @@ main { padding: 14px; max-width: 900px; margin: 0 auto; }
 .side-line button { margin-left: auto; background: var(--surface2); padding: 10px 14px; font-size: 16px; font-weight: 700; border: 2px solid var(--line); }
 
 .step2.locked .tap { opacity: .35; }
+#presets { margin-top: 6px; }
+#voice-note:empty { display: none; }
 .hint { color: var(--muted); font-size: 15px; margin: 6px 0 0; }
 
 .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 @media (min-width: 700px) { .presets { grid-template-columns: repeat(6, 1fr); } }
 .presets button { min-height: var(--tap); background: var(--surface2); border: 2px solid var(--line); font-weight: 800; font-size: 18px; }
-.presets button.active { border-color: var(--accent); color: var(--accent); }
+.presets button.active { border-color: var(--accent); background: var(--accent); color: #000; }
 .presets button.instant::after { content: " ↗"; color: var(--muted); font-weight: 600; }
 
 .drinks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }

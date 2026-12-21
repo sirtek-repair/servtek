@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const S = {
     config: null, section: null, sideOverride: null,
-    textType: 'other', textTypeAuto: true, transcript: '',
+    textType: 'drink', transcript: '',
     connected: false, sending: false,
   };
   let flashTimer = null;
@@ -22,11 +22,7 @@
          ${ServTek.esc(s.label)}<small>${ServTek.esc(s.seats)}</small></button>`).join('');
   }
 
-  function renderDrinks() {
-    const btn = d => `<button type="button" class="tap" data-drink="${ServTek.esc(d.name)}">${ServTek.esc(d.name)}</button>`;
-    $('drinks-quick').innerHTML = S.config.drinks.filter(d => d.quick).map(btn).join('');
-    $('drinks-more').innerHTML = S.config.drinks.filter(d => !d.quick).map(btn).join('');
-  }
+  function renderDrinks() {} // drink list is not shown; it only feeds the misheard-drink suggestions
 
   function renderSide() {
     const line = $('side-line');
@@ -44,24 +40,20 @@
     $('step2').classList.toggle('locked', locked);
     $('pick-first').classList.toggle('hidden', !locked);
     const canSend = S.connected && !S.sending;
-    document.querySelectorAll('#step2 [data-drink], #step2 [data-send], #send').forEach(b => { b.disabled = !canSend; });
+    document.querySelectorAll('#step2 [data-send], #send').forEach(b => { b.disabled = !canSend; });
     $('send').textContent = S.sending ? 'Sending…' : (S.connected ? 'Send to bartender' : 'Not connected — can’t send');
   }
 
   function renderType() {
-    $('type-label').textContent = TYPE_LABEL[S.textType] + (S.textTypeAuto && S.textType === 'drink' ? ' (matched)' : '');
+
     document.querySelectorAll('#presets [data-type]').forEach(b =>
-      b.classList.toggle('active', !b.dataset.send && b.dataset.type === S.textType && !S.textTypeAuto));
+      b.classList.toggle('active', !b.dataset.send && b.dataset.type === S.textType));
   }
 
   function renderSuggestions() {
     const text = $('text').value;
     const box = $('suggest');
     const matches = text.trim() ? DrinkMatch.match(text, S.config.drinks) : [];
-    if (S.textTypeAuto) {
-      S.textType = matches[0] && matches[0].score >= 0.95 ? 'drink' : 'other';
-      renderType();
-    }
     if (!matches.length || S.textType === 'food') { box.classList.add('hidden'); box.innerHTML = ''; return; }
     box.classList.remove('hidden');
     box.innerHTML = `<div class="lead">Drink menu match — tap to fix:</div>` + matches.map((m, i) =>
@@ -150,7 +142,7 @@
   }
 
   function resetText() {
-    $('text').value = ''; S.transcript = ''; S.textType = 'other'; S.textTypeAuto = true;
+    $('text').value = ''; S.transcript = ''; S.textType = 'drink';
     renderSuggestions(); renderType();
   }
 
@@ -176,17 +168,16 @@
     const preset = e.target.closest('[data-type]');
     if (preset) {
       if (preset.dataset.send) { if (!needSection()) send(buildPayload(preset.dataset.type, preset.dataset.send)); return; }
-      S.textType = preset.dataset.type; S.textTypeAuto = false;
-      $('drinks-more').classList.toggle('hidden', S.textType !== 'drink');
+      S.textType = preset.dataset.type;
       renderType(); renderSuggestions();
-      if (S.textType !== 'drink') $('text').focus();
+      $('text').focus();
       return;
     }
     const m = e.target.closest('[data-match]');
     if (m) {
       const match = $('suggest')._matches[Number(m.dataset.match)];
       $('text').value = DrinkMatch.apply($('text').value, match);
-      S.textType = 'drink'; S.textTypeAuto = false;
+      S.textType = 'drink';
       renderType(); renderSuggestions();
     }
   });
@@ -218,7 +209,7 @@
     },
     onError: msg => flash('info', ServTek.esc(msg), null, 3500),
   });
-  if (!dictation.supported) { $('mic').style.opacity = .35; $('voice-note').textContent = '· voice not available on this device'; }
+  if (!dictation.supported) { $('mic').style.opacity = .35; $('voice-note').textContent = 'Voice isn’t available on this device. Type instead.'; }
   $('mic').addEventListener('click', () => dictation.toggle($('text').value));
 
   // ---------- startup ----------

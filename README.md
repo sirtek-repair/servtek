@@ -21,11 +21,13 @@ Staff-only floor-service app: bussers/runners send requests, bartender iPads cle
 | What | Where |
 |---|---|
 | Section → side mapping, side names, hour blocks, timezone | [`public/config/servtek.config.json`](public/config/servtek.config.json) (edit on GitHub, Commit; live within a few minutes) |
-| Drink menu and one-tap drinks | [`public/config/drinks.json`](public/config/drinks.json) |
+| Drink names used to fix misheard/misspelled drinks (not shown on screen) | [`public/config/drinks.json`](public/config/drinks.json) |
 | Overdue time (3 min) | Supabase → Table Editor → `st_settings` → `overdue_minutes` |
 | Staff, roles, PINs | Manager → Staff tab |
 
-Current mapping: WINDOW TABLES and WINDOW BAR → WINDOW SIDE; TABLES, BAR and OUTDOOR → BATHROOM SIDE. **Still to confirm with the owner: which side OUTDOOR belongs to, and the real drink menu.**
+Current mapping: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and BAR → BATHROOM SIDE.
+
+Requests are typed or spoken (MIC); there are no drink buttons. Typed/spoken requests default to **Drink** (tap Food or Other to change), so reconciliation counts them. Napkins, Utensils and Check are one-tap sends.
 
 ## How it works
 
@@ -41,7 +43,7 @@ Current mapping: WINDOW TABLES and WINDOW BAR → WINDOW SIDE; TABLES, BAR and O
 ```
 public/                 the web app (published to GitHub Pages)
   index.html            login
-  entry.html            busser / runner order entry (+ "My open requests" timers)
+  entry.html            busser / runner order entry: type or MIC, one-tap Napkins/Utensils/Check, "My open requests" timers
   bar.html              bartender iPad queue (one per side)
   host.html             host dispatch
   manager.html          live escalations, report + CSV, reconcile, requests, staff

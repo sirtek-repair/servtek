@@ -1,25 +1,136 @@
 {
-  "_readme": "Drink menu for the one-tap drink buttons and voice matching. 'quick: true' drinks appear as one-tap buttons; all drinks are used for voice matching. 'aliases' are other ways staff say the drink. PLACEHOLDER list: replace with the real menu.",
+  "_readme": "Not shown on screen. Requests are typed or spoken; this list is only used to suggest a one-tap fix when a drink name is misheard or misspelled (e.g. 'marguerites' -> Margarita). Add your real drink names and the nicknames staff say in 'aliases'. Placeholder list until then.",
   "drinks": [
-    { "name": "Draft Beer",      "quick": true,  "aliases": ["draft", "beer", "pint"] },
-    { "name": "House Red",       "quick": true,  "aliases": ["red wine", "glass of red", "red"] },
-    { "name": "House White",     "quick": true,  "aliases": ["white wine", "glass of white", "white"] },
-    { "name": "Margarita",       "quick": true,  "aliases": ["marg", "margy"] },
-    { "name": "Old Fashioned",   "quick": true,  "aliases": ["old fashion"] },
-    { "name": "Vodka Soda",      "quick": true,  "aliases": ["vodka club"] },
-    { "name": "Gin and Tonic",   "quick": true,  "aliases": ["g and t", "gin tonic", "g&t"] },
-    { "name": "Espresso Martini","quick": true,  "aliases": ["espresso tini"] },
-    { "name": "Water",           "quick": true,  "aliases": ["waters", "tap water", "glass of water"] },
-    { "name": "Soda",            "quick": true,  "aliases": ["coke", "diet coke", "sprite", "soft drink"] },
-    { "name": "Negroni",         "quick": false, "aliases": [] },
-    { "name": "Manhattan",       "quick": false, "aliases": [] },
-    { "name": "Mojito",          "quick": false, "aliases": [] },
-    { "name": "Aperol Spritz",   "quick": false, "aliases": ["spritz", "aperol"] },
-    { "name": "Sparkling Water", "quick": false, "aliases": ["pellegrino", "sparkling", "bubbly water"] },
-    { "name": "Prosecco",        "quick": false, "aliases": ["bubbles", "glass of prosecco"] },
-    { "name": "Whiskey Neat",    "quick": false, "aliases": ["whisky neat", "neat whiskey"] },
-    { "name": "Tequila Shot",    "quick": false, "aliases": ["shot of tequila"] },
-    { "name": "Moscow Mule",     "quick": false, "aliases": ["mule"] },
-    { "name": "Paloma",          "quick": false, "aliases": [] }
+    {
+      "name": "Draft Beer",
+      "aliases": [
+        "draft",
+        "beer",
+        "pint"
+      ]
+    },
+    {
+      "name": "House Red",
+      "aliases": [
+        "red wine",
+        "glass of red",
+        "red"
+      ]
+    },
+    {
+      "name": "House White",
+      "aliases": [
+        "white wine",
+        "glass of white",
+        "white"
+      ]
+    },
+    {
+      "name": "Margarita",
+      "aliases": [
+        "marg",
+        "margy"
+      ]
+    },
+    {
+      "name": "Old Fashioned",
+      "aliases": [
+        "old fashion"
+      ]
+    },
+    {
+      "name": "Vodka Soda",
+      "aliases": [
+        "vodka club"
+      ]
+    },
+    {
+      "name": "Gin and Tonic",
+      "aliases": [
+        "g and t",
+        "gin tonic",
+        "g&t"
+      ]
+    },
+    {
+      "name": "Espresso Martini",
+      "aliases": [
+        "espresso tini"
+      ]
+    },
+    {
+      "name": "Water",
+      "aliases": [
+        "waters",
+        "tap water",
+        "glass of water"
+      ]
+    },
+    {
+      "name": "Soda",
+      "aliases": [
+        "coke",
+        "diet coke",
+        "sprite",
+        "soft drink"
+      ]
+    },
+    {
+      "name": "Negroni",
+      "aliases": []
+    },
+    {
+      "name": "Manhattan",
+      "aliases": []
+    },
+    {
+      "name": "Mojito",
+      "aliases": []
+    },
+    {
+      "name": "Aperol Spritz",
+      "aliases": [
+        "spritz",
+        "aperol"
+      ]
+    },
+    {
+      "name": "Sparkling Water",
+      "aliases": [
+        "pellegrino",
+        "sparkling",
+        "bubbly water"
+      ]
+    },
+    {
+      "name": "Prosecco",
+      "aliases": [
+        "bubbles",
+        "glass of prosecco"
+      ]
+    },
+    {
+      "name": "Whiskey Neat",
+      "aliases": [
+        "whisky neat",
+        "neat whiskey"
+      ]
+    },
+    {
+      "name": "Tequila Shot",
+      "aliases": [
+        "shot of tequila"
+      ]
+    },
+    {
+      "name": "Moscow Mule",
+      "aliases": [
+        "mule"
+      ]
+    },
+    {
+      "name": "Paloma",
+      "aliases": []
+    }
   ]
 }

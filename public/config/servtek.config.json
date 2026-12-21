@@ -41,8 +41,7 @@
       "id": "outdoor",
       "label": "OUTDOOR",
       "seats": "Outdoor seating",
-      "side": "left",
-      "_note": "PLACEHOLDER side. Confirm with the owner before beta."
+      "side": "window"
     }
   ],
   "timezone": "America/New_York",
