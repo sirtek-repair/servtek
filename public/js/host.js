@@ -67,7 +67,8 @@
     if (pending.has(id) || !connected) return;
     pending.add(id); render();
     try {
-      const res = await ServTek.api(`/requests/${id}/dispatch`, { method: 'POST' });
+      const res = await ServTek.rpc('st_dispatch', { p_id: id });
+      ServTek.notifyChanged();
       const row = snap.requests.find(r => r.id === id);
       if (row) { row.dispatched_at = res.request.dispatched_at; row.status = res.request.status; }
     } catch (err) {
@@ -77,19 +78,18 @@
   });
 
   (async function init() {
-    const me = await ServTek.api('/me');
-    $('who').textContent = me.user.display_name;
-    config = await ServTek.api('/config');
+    const me = await ServTek.requirePage(['host', 'manager']);
+    $('who').textContent = me.display_name;
+    config = await ServTek.loadConfig();
+    ServTek.watchConfig(c => { config = c; render(); });
     ServTek.connectLive({
+      getConfig: () => config,
       onStatus: c => {
         connected = c;
         ServTek.renderConnBanner(c, 'Showing the last list loaded. DISPATCH is paused until it reconnects.');
         render();
       },
-      onSnapshot: async s => {
-        if (snap && s.config_version !== snap.config_version) { try { config = await ServTek.api('/config'); } catch {} }
-        snap = s; render();
-      },
+      onSnapshot: s => { snap = s; render(); },
     });
   })().catch(e => flash(`Couldn’t load: ${ServTek.esc(e.message)}`, 10000));
 })();

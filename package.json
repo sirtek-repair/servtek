@@ -1,21 +1,19 @@
 {
   "name": "servtek",
   "version": "0.1.0",
-  "description": "Staff-only floor service app",
-  "main": "server.js",
+  "description": "Staff-only floor service app (Supabase + GitHub Pages)",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node --test test/*.test.js",
-    "seed-demo": "node scripts/seed-demo.js",
-    "user": "node scripts/user.js"
-  },
-  "dependencies": {
-    "better-sqlite3": "^13.2.0",
-    "express": "^4.22.3"
+    "dev": "node dev/server.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "update-vendor": "cp node_modules/@supabase/supabase-js/dist/umd/supabase.js public/vendor/supabase.js"
   },
   "private": true,
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "pg": "^8.23.1",
+    "express": "^4.22.3"
   }
 }

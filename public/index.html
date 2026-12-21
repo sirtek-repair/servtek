@@ -8,10 +8,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="ServTek">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>ServTek · Log in</title>
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <div class="login">
@@ -29,25 +29,32 @@
     <button type="button" class="btn-primary" style="background:var(--surface2);color:var(--text)" onclick="location.reload()">Back</button>
   </div>
 </div>
-<script src="/js/common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="js/common.js"></script>
 <script>
 (function () {
   const $ = id => document.getElementById(id);
+  if (!ServTek.configured()) {
+    $('error').textContent = 'ServTek isn’t connected to Supabase yet. A manager needs to fill in supabase-config.js.';
+  } else if (ServTek.token() && ServTek.user()) {
+    location.replace(ServTek.HOME[ServTek.user().role] || 'index.html'); // already logged in on this device
+  }
   async function attempt(side) {
     $('error').textContent = '';
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: $('username').value, pin: $('pin').value, side }) });
-      const data = await r.json();
-      if (r.ok) return location.replace(data.home);
-      if (data.need_side) {
+      const r = await ServTek.rpc('st_login', { p_username: $('username').value, p_pin: $('pin').value, p_side: side || null }, { auth: false });
+      ServTek.setSession(r.token, r.user);
+      location.replace(ServTek.HOME[r.user.role]);
+    } catch (e) {
+      if (e.code === 'ST_SIDE') {
+        const config = await ServTek.loadConfig();
         $('form').classList.add('hidden'); $('side-pick').classList.remove('hidden');
-        $('sides').innerHTML = Object.entries(data.sides).map(([id, s]) =>
+        $('sides').innerHTML = Object.entries(config.sides).map(([id, s]) =>
           `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('');
         return;
       }
-      $('error').textContent = data.error || 'Login failed';
-    } catch { $('error').textContent = 'No connection to ServTek'; }
+      $('error').textContent = e.network ? 'No connection to ServTek' : e.message;
+    }
   }
   $('form').addEventListener('submit', e => { e.preventDefault(); attempt(); });
   $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });

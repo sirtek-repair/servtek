@@ -20,8 +20,8 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['live', 'report', 'recon', 'requests']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
-    $('night-bar').classList.toggle('hidden', t === 'live');
+    for (const id of ['live', 'report', 'recon', 'requests', 'staff']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    $('night-bar').classList.toggle('hidden', t === 'live' || t === 'staff');
     loadTab();
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
@@ -33,6 +33,7 @@
       if (tab === 'report') await loadReport();
       else if (tab === 'recon') await loadRecon();
       else if (tab === 'requests') await loadRequests();
+      else if (tab === 'staff') renderStaff(await ServTek.rpc('st_staff_list'));
     } catch (e) { flash(`Couldn’t load: ${esc(e.message)}`); }
   }
 
@@ -76,11 +77,31 @@
         <td>${s.bartender.n}</td><td>${dur(s.bartender.median)}</td><td>${dur(s.bartender.p90)}</td></tr>`).join('')}</tbody>
     </table></div>`;
   }
+  // Every request of the selected night (cancelled included), with derived report fields.
+  async function fetchNight(n = night()) {
+    const { from, to } = ServTekReports.nightRange(n);
+    const rows = await ServTek.rpc('st_requests_between', { p_from: from, p_to: to });
+    return ServTekReports.nightRows(rows, n, config, { includeCancelled: true });
+  }
+  const active = rows => rows.filter(r => r.status !== 'cancelled');
+  function download(name, text) {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' })); // BOM so Excel reads UTF-8
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  $('csv-requests').addEventListener('click', async e => {
+    e.preventDefault();
+    try { download(`servtek-requests-${night()}.csv`, ServTekReports.requestsCsv(await fetchNight(), config)); }
+    catch (err) { flash(`Couldn’t export: ${esc(err.message)}`); }
+  });
+  $('csv-report').addEventListener('click', async e => {
+    e.preventDefault();
+    try { download(`servtek-report-${night()}.csv`, ServTekReports.reportCsv(ServTekReports.report(active(await fetchNight()), config), night())); }
+    catch (err) { flash(`Couldn’t export: ${esc(err.message)}`); }
+  });
+
   async function loadReport() {
-    const n = night();
-    $('csv-requests').href = `/api/manager/export/requests.csv?night=${n}`;
-    $('csv-report').href = `/api/manager/export/report.csv?night=${n}`;
-    const r = await ServTek.api(`/manager/report?night=${n}`);
+    const r = ServTekReports.report(active(await fetchNight()), config);
     const o = r.overall;
     $('report').innerHTML = `<div class="cards">
         <div class="card"><div class="k">Requests</div><div class="v">${o.count}</div><div class="s">${o.done} done · ${o.escalated} escalated</div></div>
@@ -109,21 +130,25 @@
     </table></div>
     <p class="note">${r.flagged ? `<b style="color:#ff8a8a">${r.flagged} difference${r.flagged > 1 ? 's' : ''} flagged.</b>` : 'No differences flagged.'}</p>`;
   }
-  async function loadRecon() { renderRecon(await ServTek.api(`/manager/reconcile?night=${night()}`)); }
+  async function reconData(n = night()) {
+    const [rows, toast] = await Promise.all([fetchNight(n), ServTek.rpc('st_toast_counts', { p_night: n })]);
+    return ServTekReports.reconcile(active(rows), toast, config);
+  }
+  async function loadRecon() { renderRecon(await reconData()); }
   $('recon').addEventListener('change', async e => {
     const inp = e.target.closest('input[data-side]'); if (!inp) return;
     const v = inp.value.trim();
     if (v !== '' && !/^\d+$/.test(v)) { flash('Enter a whole number, or leave it empty.'); return; }
     try {
-      renderRecon(await ServTek.api('/manager/toast-count', { method: 'POST',
-        body: { night: night(), side: inp.dataset.side, hour_block: inp.dataset.block, drink_count: v === '' ? null : Number(v) } }));
+      await ServTek.rpc('st_set_toast_count', { p_night: night(), p_side: inp.dataset.side, p_hour_block: inp.dataset.block, p_count: v === '' ? null : Number(v) });
+      renderRecon(await reconData());
       flash('Saved.', 'ok', 1200);
     } catch (err) { flash(`Not saved — ${esc(err.message)}`); }
   });
 
   // ---------- requests + visit checks ----------
   async function loadRequests() {
-    const { requests } = await ServTek.api(`/manager/requests?night=${night()}`);
+    const requests = await fetchNight();
     $('requests').innerHTML = requests.length ? requests.slice().reverse().map(r => {
       const heard = r.transcript_raw && r.transcript_raw.trim().toLowerCase() !== r.item_text.trim().toLowerCase()
         ? `<span class="heard">Heard: “${esc(r.transcript_raw)}”</span>` : '';
@@ -145,29 +170,80 @@
     const wrap = b.closest('.visit');
     const answer = b.classList.contains('on') ? null : b.dataset.answer; // tap again to clear
     try {
-      await ServTek.api(`/requests/${wrap.dataset.id}/visit-check`, { method: 'POST', body: { answer } });
+      await ServTek.rpc('st_set_visit_check', { p_id: Number(wrap.dataset.id), p_answer: answer });
       wrap.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.answer === answer));
     } catch (err) { flash(`Not saved — ${esc(err.message)}`); }
   });
 
+  // ---------- staff (logins and PINs) ----------
+  let myId = null;
+  const ROLES = ['busser', 'runner', 'host', 'bartender', 'manager'];
+  const roleSelect = (name, value) => `<select name="${name}">${ROLES.map(r => `<option value="${r}" ${r === value ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+  function renderStaff(list) {
+    $('staff').innerHTML = `
+      <form class="staff-form" id="staff-new" autocomplete="off">
+        <h2 class="sec" style="margin-top:0">Add a person</h2>
+        <input name="display_name" placeholder="Name shown on screens, e.g. Maria" required>
+        <input name="username" placeholder="Login name, e.g. maria" autocapitalize="none" autocorrect="off" required>
+        ${roleSelect('role', 'busser')}
+        <input name="pin" placeholder="PIN (4–8 digits)" inputmode="numeric" pattern="[0-9]{4,8}" required>
+        <button type="submit">Add</button>
+      </form>
+      <div class="tablewrap"><table class="data staff-table">
+        <thead><tr><th>Name</th><th>Login</th><th>Role</th><th>New PIN</th><th>Active</th><th></th></tr></thead>
+        <tbody>${list.map(p => `<tr data-id="${p.id}" class="${p.active ? '' : 'off'}">
+          <td><input name="display_name" value="${esc(p.display_name)}"></td>
+          <td><input name="username" value="${esc(p.username)}" autocapitalize="none"></td>
+          <td>${roleSelect('role', p.role)}</td>
+          <td><input name="pin" placeholder="keep" inputmode="numeric" pattern="[0-9]{4,8}" size="6"></td>
+          <td><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${p.id === myId ? 'disabled' : ''}></td>
+          <td><button type="button" data-save="${p.id}">Save</button></td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      <p class="note">Turning a login off or changing its PIN logs that person out of every device. Past requests keep their name.</p>`;
+  }
+  async function saveStaff(fields) {
+    try {
+      renderStaff(await ServTek.rpc('st_staff_save', fields));
+      flash('Saved.', 'ok', 1500);
+    } catch (err) { flash(`Not saved — ${esc(err.message)}`); }
+  }
+  $('staff').addEventListener('submit', e => {
+    if (e.target.id !== 'staff-new') return;
+    e.preventDefault();
+    const f = new FormData(e.target);
+    saveStaff({ p_id: null, p_username: f.get('username'), p_display_name: f.get('display_name'), p_role: f.get('role'), p_pin: f.get('pin'), p_active: true });
+  });
+  $('staff').addEventListener('click', e => {
+    const b = e.target.closest('[data-save]'); if (!b) return;
+    const tr = b.closest('tr'), q = n => tr.querySelector(`[name="${n}"]`);
+    saveStaff({ p_id: Number(tr.dataset.id), p_username: q('username').value, p_display_name: q('display_name').value,
+      p_role: q('role').value, p_pin: q('pin').value.trim() || null, p_active: q('active').checked });
+  });
+
   // ---------- startup ----------
   (async function init() {
-    const me = await ServTek.api('/me');
-    $('who').textContent = me.user.display_name;
-    config = await ServTek.api('/config');
-    document.querySelectorAll('.ovm').forEach(e => { e.textContent = config.overdue_minutes; });
-    $('night').value = (await ServTek.api('/manager/night')).night;
-    ServTek.api(`/manager/reconcile?night=${night()}`).then(r => {
+    const me = await ServTek.requirePage(['manager']);
+    myId = me.id;
+    $('who').textContent = me.display_name;
+    config = await ServTek.loadConfig();
+    ServTek.watchConfig(c => { config = c; renderLive(); });
+    // Current night by the database clock (synced on the first check-in) in the restaurant's timezone.
+    const first = await ServTek.rpc('st_queue');
+    ServTek.syncClock(first.server_now);
+    $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
+    reconData().then(r => {
       $('recon-badge').textContent = r.flagged; $('recon-badge').classList.toggle('hidden', !r.flagged);
     }).catch(() => {});
     ServTek.connectLive({
+      getConfig: () => config,
       onStatus: c => {
         connected = c;
         ServTek.renderConnBanner(c, 'Showing the last data loaded. Saving is paused until it reconnects.');
         document.querySelectorAll('#recon input').forEach(i => { i.disabled = !c; });
       },
-      onSnapshot: async s => {
-        if (snap && s.config_version !== snap.config_version) { try { config = await ServTek.api('/config'); } catch {} }
+      onSnapshot: s => {
+        document.querySelectorAll('.ovm').forEach(e => { e.textContent = config.overdue_minutes; });
         const before = snap ? snap.requests.map(r => r.id + r.status).join() : null;
         snap = s; renderLive();
         if (tab === 'requests' && before !== s.requests.map(r => r.id + r.status).join()) loadRequests().catch(() => {});

@@ -1,108 +1,116 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { boot, login } = require('./helpers');
+const fs = require('fs');
+const path = require('path');
+const { boot, send } = require('./helpers');
+const R = require('../public/js/reports.js');
 
-const env = boot();
-const base = env.base();
-test.after(() => env.server.close());
+// Same shape the browser builds from the config files (ServTek.loadConfig).
+const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'config', 'servtek.config.json'), 'utf8'));
+const config = { ...raw, sides: Object.fromEntries(Object.entries(raw.sides).map(([id, s]) => [id, { label: s.label, header: s.header }])) };
 
-// Night 2026-12-18 in America/New_York (UTC-5 in December).
-const NIGHT = '2026-12-18';
-const at = (hhmm, dayOffset = 0) => { // local time on the night (or the morning after)
-  const [h, m] = hhmm.split(':').map(Number);
-  return new Date(Date.UTC(2026, 11, 18 + dayOffset, h + 5, m)).toISOString();
-};
-const plus = (iso, sec) => new Date(Date.parse(iso) + sec * 1000).toISOString();
+const NIGHT = '2026-12-18'; // America/New_York, UTC-5
+const at = (hhmm, day = 0) => { const [h, m] = hhmm.split(':').map(Number); return new Date(Date.UTC(2026, 11, 18 + day, h + 5, m)).toISOString(); };
 
-let busser, runner, mgr, host;
+let env, busser, runner, host;
 const ids = {};
 test.before(async () => {
-  busser = await login(base, 'busser1'); runner = await login(base, 'runner1');
-  mgr = await login(base, 'mgr'); host = await login(base, 'host1');
-  const mk = async (who, section, item_type, item_text, created, dispatchSec, doneSec, extra = {}) => {
-    const r = (await who.post('/requests', { section, item_type, item_text, ...extra })).body.request;
-    env.db.prepare('UPDATE requests SET created_at=?, dispatched_at=?, dispatched_by=?, completed_at=?, completed_by=?, status=? WHERE id=?').run(
-      created, dispatchSec == null ? null : plus(created, dispatchSec), dispatchSec == null ? null : 3,
-      doneSec == null ? null : plus(created, doneSec), doneSec == null ? null : 4, doneSec == null ? 'open' : 'done', r.id);
+  env = await boot();
+  busser = await env.login('busser1', '1234'); runner = await env.login('runner1', '1234'); host = await env.login('host1', '1234');
+  const mk = async (who, section, side, type, text, created, dispatchSec, doneSec) => {
+    const r = (await send(who, section, side, type, text)).body.request;
+    await env.db.query(`update st_requests set created_at = $1::timestamptz,
+        dispatched_at = case when $2::int is null then null else $1::timestamptz + make_interval(secs => $2::int) end,
+        dispatched_by = case when $2::int is null then null else created_by end,
+        completed_at = case when $3::int is null then null else $1::timestamptz + make_interval(secs => $3::int) end,
+        completed_by = case when $3::int is null then null else created_by end,
+        status = case when $3::int is null then 'open' else 'done' end where id = $4`, [created, dispatchSec, doneSec, r.id]);
     return r.id;
   };
-  ids.a = await mk(busser, 'window_tables', 'drink', 'Margarita', at('17:30'), 60, 120);   // 5–7, window
-  ids.b = await mk(busser, 'window_bar', 'drink', 'Negroni', at('18:10'), 30, 240);        // 5–7, window
-  ids.c = await mk(runner, 'tables', 'drink', 'Draft Beer', at('19:15'), 90, 180);         // 7–9, left
-  ids.d = await mk(runner, 'tables', 'napkins', 'Napkins', at('20:00'), null, 60);         // 7–9, left, no dispatch
-  ids.e = await mk(busser, 'bar', 'drink', '=HYPERLINK("x")', at('01:30', 1), 45, null);    // after midnight → same night, 9–close
-  ids.f = await mk(busser, 'outdoor', 'drink', 'Water', at('17:45', 1));                  // next night: excluded
-  ids.g = await mk(busser, 'bar', 'drink', 'Soda', at('21:30'), null, null);
-  env.db.prepare("UPDATE requests SET status='cancelled', cancelled_at=? WHERE id=?").run(at('21:30'), ids.g); // cancelled: excluded from report
+  ids.a = await mk(busser, 'window_tables', 'window', 'drink', 'Margarita', at('17:30'), 60, 120);
+  ids.b = await mk(busser, 'window_bar', 'window', 'drink', 'Negroni', at('18:10'), 30, 240);
+  ids.c = await mk(runner, 'tables', 'left', 'drink', 'Draft Beer', at('19:15'), 90, 180);
+  ids.d = await mk(runner, 'tables', 'left', 'napkins', 'Napkins', at('20:00'), null, 60);
+  ids.e = await mk(busser, 'bar', 'left', 'drink', '=HYPERLINK("x")', at('01:30', 1), 45, null); // after midnight → same night
+  ids.f = await mk(busser, 'outdoor', 'left', 'drink', 'Water', at('17:45', 1), null, null);   // next night
+  ids.g = await mk(busser, 'bar', 'left', 'drink', 'Soda', at('21:30'), null, null);
+  await env.db.query(`update st_requests set status = 'cancelled', cancelled_at = created_at where id = $1`, [ids.g]);
 });
+test.after(() => env.close());
+
+async function nightRows(includeCancelled) {
+  const { from, to } = R.nightRange(NIGHT);
+  const rows = (await env.mgr.call('st_requests_between', { p_from: from, p_to: to })).body;
+  return R.nightRows(rows, NIGHT, config, { includeCancelled });
+}
 
 test('report: counts, median and p90 by section, side, hour block and busser/runner', async () => {
-  const r = (await mgr.get(`/manager/report?night=${NIGHT}`)).body;
-  assert.equal(r.overall.count, 5, 'excludes next night and cancelled');
-  assert.deepEqual(r.overall.host, { n: 4, median: 52.5, p90: 90 });
-  assert.deepEqual(r.overall.bartender, { n: 4, median: 150, p90: 240 });
-  const side = Object.fromEntries(r.by_side.map(s => [s.key, s]));
+  const rep = R.report(await nightRows(false), config);
+  assert.equal(rep.overall.count, 5);
+  assert.deepEqual(rep.overall.host, { n: 4, median: 52.5, p90: 90 });
+  assert.deepEqual(rep.overall.bartender, { n: 4, median: 150, p90: 240 });
+  const side = Object.fromEntries(rep.by_side.map(s => [s.key, s]));
   assert.equal(side.window.count, 2); assert.equal(side.left.count, 3);
-  assert.deepEqual(side.window.bartender, { n: 2, median: 180, p90: 240 });
-  const block = Object.fromEntries(r.by_hour_block.map(s => [s.key, s.count]));
-  assert.deepEqual(block, { '5–7': 2, '7–9': 2, '9–close': 1 });
-  assert.deepEqual(r.by_hour_block.map(s => s.key), ['5–7', '7–9', '9–close'], 'config order');
-  const staff = Object.fromEntries(r.by_staff.map(s => [s.label.split(' ')[0], s.count]));
+  assert.equal(side.left.label, 'BATHROOM SIDE');
+  assert.deepEqual(Object.fromEntries(rep.by_hour_block.map(s => [s.key, s.count])), { '5–7': 2, '7–9': 2, '9–close': 1 });
+  const staff = Object.fromEntries(rep.by_staff.map(s => [s.label.split(' ')[0], s.count]));
   assert.equal(staff.busser1, 3); assert.equal(staff.runner1, 2);
-  assert.deepEqual(r.by_section.map(s => s.key), ['tables', 'bar', 'window_tables', 'window_bar'], 'config order');
+  assert.deepEqual(rep.by_section.map(s => s.key), ['tables', 'bar', 'window_tables', 'window_bar']);
 });
 
-test('requests CSV for a night: all rows incl. cancelled, intervals, formula-safe', async () => {
-  const res = await fetch(`${base}/api/manager/export/requests.csv?night=${NIGHT}`, { headers: { cookie: mgr.cookie } });
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-type'), /text\/csv/);
-  assert.match(res.headers.get('content-disposition'), /servtek-requests-2026-12-18\.csv/);
-  const text = (await res.text()).replace(/^\ufeff/, '');
-  const lines = text.trim().split('\r\n');
-  assert.equal(lines.length, 1 + 6, 'header + 6 requests (5 + cancelled)');
-  assert.ok(lines[0].startsWith('id,night,hour_block,created_at_utc,created_local'));
+test('requests CSV for a night: all rows incl. cancelled, local time, intervals, formula-safe', async () => {
+  const csv = R.requestsCsv(await nightRows(true), config);
+  const lines = csv.trim().split('\r\n');
+  assert.equal(lines.length, 1 + 6);
   const marg = lines.find(l => l.includes('Margarita'));
-  assert.ok(marg.includes('2026-12-18 17:30:00'), 'local time column');
-  assert.ok(marg.includes(',60,120,'), 'host and bartender seconds');
-  assert.ok(text.includes(`"'=HYPERLINK(""x"")"`), 'formula neutralised and quoted');
-  const rep = await fetch(`${base}/api/manager/export/report.csv?night=${NIGHT}`, { headers: { cookie: mgr.cookie } });
-  const repText = await rep.text();
-  assert.ok(repText.includes('hour_block,9–close,1'));
-  assert.ok(repText.includes('overall,All requests,5'));
+  assert.ok(marg.includes('2026-12-18 17:30:00')); assert.ok(marg.includes(',60,120,'));
+  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
+  const rep = R.reportCsv(R.report(await nightRows(false), config), NIGHT);
+  assert.ok(rep.includes('hour_block,9–close,1')); assert.ok(rep.includes('overall,All requests,5'));
 });
 
-test('reconciliation: difference from manual Toast count, by side and hour block, flagged when not 0', async () => {
-  let r = (await mgr.get(`/manager/reconcile?night=${NIGHT}`)).body;
-  assert.equal(r.cells['*']['*'].servtek, 4, 'four drink requests that night');
-  assert.equal(r.cells.window['5–7'].servtek, 2);
-  assert.equal(r.cells['*']['*'].toast, null);
-  assert.equal(r.flagged, 0);
-  r = (await mgr.post('/manager/toast-count', { night: NIGHT, side: '*', hour_block: '*', drink_count: 6 })).body;
-  assert.deepEqual(r.cells['*']['*'], { servtek: 4, toast: 6, diff: 2, flag: true });
-  r = (await mgr.post('/manager/toast-count', { night: NIGHT, side: 'window', hour_block: '5–7', drink_count: 2 })).body;
-  assert.deepEqual(r.cells.window['5–7'], { servtek: 2, toast: 2, diff: 0, flag: false });
-  assert.equal(r.flagged, 1);
-  r = (await mgr.post('/manager/toast-count', { night: NIGHT, side: '*', hour_block: '*', drink_count: null })).body;
-  assert.equal(r.cells['*']['*'].toast, null, 'cleared');
-  assert.equal((await mgr.post('/manager/toast-count', { night: NIGHT, side: '*', hour_block: '*', drink_count: -1 })).status, 400);
-  assert.equal((await mgr.post('/manager/toast-count', { night: NIGHT, side: 'nope', hour_block: '*', drink_count: 1 })).status, 400);
+test('reconciliation against manually entered Toast counts, flagged when the difference is not 0', async () => {
+  const rows = await nightRows(false);
+  let toast = (await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: '*', p_hour_block: '*', p_count: 6 })).body;
+  let rc = R.reconcile(rows, toast, config);
+  assert.deepEqual(rc.cells['*']['*'], { servtek: 4, toast: 6, diff: 2, flag: true });
+  toast = (await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: 'window', p_hour_block: '5–7', p_count: 2 })).body;
+  rc = R.reconcile(rows, toast, config);
+  assert.deepEqual(rc.cells.window['5–7'], { servtek: 2, toast: 2, diff: 0, flag: false });
+  assert.equal(rc.flagged, 1);
+  toast = (await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: '*', p_hour_block: '*', p_count: null })).body;
+  assert.equal(R.reconcile(rows, toast, config).cells['*']['*'].toast, null);
+  assert.equal((await env.mgr.call('st_set_toast_count', { p_night: NIGHT, p_side: '*', p_hour_block: '*', p_count: -1 })).code, 'ST400');
+  assert.equal((await host.call('st_toast_counts', { p_night: NIGHT })).code, 'ST403');
 });
 
 test('visit check: optional yes/no/10+, one answer per request, host or manager only', async () => {
-  assert.equal((await host.post(`/requests/${ids.a}/visit-check`, { answer: 'yes' })).status, 200);
-  assert.equal((await mgr.post(`/requests/${ids.a}/visit-check`, { answer: '10+' })).status, 200);
-  assert.equal(env.db.prepare('SELECT COUNT(*) n FROM visit_checks WHERE request_id=?').get(ids.a).n, 1);
-  const list = (await mgr.get(`/manager/requests?night=${NIGHT}`)).body.requests;
-  assert.equal(list.find(r => r.id === ids.a).visit_check, '10+');
-  assert.equal((await mgr.post(`/requests/${ids.a}/visit-check`, { answer: 'maybe' })).status, 400);
-  assert.equal((await busser.post(`/requests/${ids.a}/visit-check`, { answer: 'yes' })).status, 403);
-  await mgr.post(`/requests/${ids.a}/visit-check`, { answer: null });
-  assert.equal(env.db.prepare('SELECT COUNT(*) n FROM visit_checks WHERE request_id=?').get(ids.a).n, 0);
+  assert.equal((await host.call('st_set_visit_check', { p_id: ids.a, p_answer: 'yes' })).status, 200);
+  assert.equal((await env.mgr.call('st_set_visit_check', { p_id: ids.a, p_answer: '10+' })).status, 200);
+  assert.equal((await nightRows(false)).find(r => r.id === ids.a).visit_check, '10+');
+  assert.equal((await env.mgr.call('st_set_visit_check', { p_id: ids.a, p_answer: 'maybe' })).code, 'ST400');
+  assert.equal((await busser.call('st_set_visit_check', { p_id: ids.a, p_answer: 'yes' })).code, 'ST403');
+  await env.mgr.call('st_set_visit_check', { p_id: ids.a, p_answer: null });
+  assert.equal((await nightRows(false)).find(r => r.id === ids.a).visit_check, null);
 });
 
-test('manager endpoints are manager-only and validate the night', async () => {
-  assert.equal((await host.get(`/manager/report?night=${NIGHT}`)).status, 403);
-  assert.equal((await busser.get(`/manager/reconcile?night=${NIGHT}`)).status, 403);
-  assert.equal((await mgr.get('/manager/report?night=garbage')).status, 400);
-  assert.match((await mgr.get('/manager/night')).body.night, /^\d{4}-\d{2}-\d{2}$/);
+test('staff: add, rename, reset PIN, turn off (logs them out), guard rails', async () => {
+  const add = await env.mgr.call('st_staff_save', { p_id: null, p_username: 'Maria', p_display_name: 'Maria', p_role: 'busser', p_pin: '4321', p_active: true });
+  assert.equal(add.status, 200);
+  const maria = add.body.find(p => p.username === 'maria');
+  assert.ok(maria, 'login name stored lowercase');
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: null, p_username: 'maria', p_display_name: 'x', p_role: 'busser', p_pin: '1111', p_active: true })).code, 'ST400', 'duplicate name');
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: null, p_username: 'new1', p_display_name: 'x', p_role: 'busser', p_pin: '12', p_active: true })).code, 'ST400', 'short PIN');
+  const s = await env.login('maria', '4321');
+  await env.mgr.call('st_staff_save', { p_id: maria.id, p_username: 'maria', p_display_name: 'Maria G', p_role: 'runner', p_pin: '5555', p_active: true });
+  assert.equal((await s.call('st_queue')).code, 'ST401', 'PIN change logs out old devices');
+  const s2 = await env.login('maria', '5555');
+  assert.equal(s2.user.role, 'runner');
+  await env.mgr.call('st_staff_save', { p_id: maria.id, p_username: 'maria', p_display_name: 'Maria G', p_role: 'runner', p_pin: null, p_active: false });
+  assert.equal((await s2.call('st_queue')).code, 'ST401');
+  assert.equal((await env.rpc('st_login', { p_username: 'maria', p_pin: '5555', p_side: null })).code, 'ST401', 'turned-off login refused');
+  assert.equal((await env.mgr.call('st_staff_save', { p_id: env.mgr.user.id, p_username: 'mgr', p_display_name: 'M', p_role: 'manager', p_pin: null, p_active: false })).code, 'ST400', 'cannot turn off self');
+  assert.equal((await host.call('st_staff_list')).code, 'ST403');
+  const pins = await env.db.query(`select count(*) n from st_staff where pin_hash ~ '^\\d+$'`);
+  assert.equal(Number(pins.rows[0].n), 0, 'PINs are stored hashed');
 });

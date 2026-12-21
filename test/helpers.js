@@ -1,77 +1,62 @@
-// Boots the server on a random port with a temp database and a temp copy of the config.
+// Test harness: fresh local Postgres database + schema + the dev API stand-in, on a random port.
+// Needs a local Postgres; set PGTEST_URL (default: the socket used in development here).
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { Client } = require('pg');
+const { createApp } = require('../dev/server');
 
-function boot() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servtek-test-'));
-  fs.mkdirSync(path.join(dir, 'config'));
-  for (const f of ['servtek.config.json', 'drinks.json'])
-    fs.copyFileSync(path.join(__dirname, '..', 'config', f), path.join(dir, 'config', f));
-  process.env.SERVTEK_DB = path.join(dir, 'test.db');
-  process.env.SERVTEK_CONFIG_DIR = path.join(dir, 'config');
-  process.env.SERVTEK_SECRET = 'test-secret';
-  process.env.SERVTEK_PRESENCE_GRACE_MS = '300';
-  const { start, sweep } = require('../server');
-  const { createUser } = require('../src/auth');
-  const { db } = require('../src/db');
-  const users = [['busser1', 'busser'], ['runner1', 'runner'], ['host1', 'host'], ['barW', 'bartender'], ['barL', 'bartender'], ['mgr', 'manager']];
-  for (const [u, r] of users) createUser({ username: u, role: r, pin: '1234' });
-  const server = start(0);
-  const base = () => `http://127.0.0.1:${server.address().port}`;
-  return { dir, server, base, db, sweep };
-}
+const ADMIN_URL = process.env.PGTEST_URL || 'postgres://postgres@%2Ftmp%2Fpgtest-servtek:54329/postgres';
+const dbUrl = name => ADMIN_URL.replace(/\/[^/?]+(\?|$)/, `/${name}$1`);
 
-async function login(base, username, side) {
-  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin: '1234', side }) });
-  if (!r.ok) throw new Error(`login ${username}: ${r.status} ${await r.text()}`);
-  const cookie = r.headers.get('set-cookie').split(';')[0];
-  const call = async (method, p, body) => {
-    const res = await fetch(base + '/api' + p, { method, headers: { cookie, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    return { status: res.status, body: await res.json().catch(() => null) };
-  };
-  return { cookie, get: p => call('GET', p), post: (p, b) => call('POST', p, b || {}) };
-}
+async function boot() {
+  const name = `servtek_t_${process.pid}_${Date.now()}`;
+  const admin = new Client({ connectionString: ADMIN_URL });
+  await admin.connect();
+  await admin.query(`create database ${name}`);
+  await admin.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = 'anon') then
+    create role anon nologin; create role authenticated nologin; end if; end $$`);
+  await admin.end();
 
-// Opens the SSE stream; returns { next(pred) -> snapshot, close() }.
-async function stream(base, cookie) {
-  const ctrl = new AbortController();
-  const res = await fetch(base + '/api/stream', { headers: { cookie }, signal: ctrl.signal });
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  const queue = [];
-  let waiter = null;
-  (async () => {
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-          const line = chunk.split('\n').find(l => l.startsWith('data: '));
-          if (!line) continue;
-          const msg = JSON.parse(line.slice(6));
-          if (msg.type !== 'snapshot') continue;
-          queue.push(msg);
-          if (waiter) waiter();
-        }
-      }
-    } catch { /* aborted */ }
-  })();
-  async function next(pred = () => true, timeout = 3000) {
-    const end = Date.now() + timeout;
-    for (;;) {
-      const idx = queue.findIndex(pred);
-      if (idx >= 0) return queue.splice(0, idx + 1).pop();
-      queue.length = 0;
-      if (Date.now() > end) throw new Error('timed out waiting for snapshot');
-      await new Promise(r => { waiter = r; setTimeout(r, 100); });
-    }
+  const db = new Client({ connectionString: dbUrl(name) });
+  await db.connect();
+  await db.query('grant usage on schema public to anon, authenticated');
+  await db.query(fs.readFileSync(path.join(__dirname, '..', 'supabase', 'schema.sql'), 'utf8'));
+  // Supabase grants table privileges to anon by default; row-level security must still block them.
+  await db.query('grant all on all tables in schema public to anon, authenticated');
+  await db.query(`select st_bootstrap_manager('mgr', 'Manager One', '9999')`);
+
+  const { app, pool } = createApp(dbUrl(name));
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function rpc(fn, args = {}) {
+    const res = await fetch(`${base}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: 'x' }, body: JSON.stringify(args) });
+    const body = await res.json().catch(() => null);
+    return { status: res.status, body, code: body && (body.hint || body.error) };
   }
-  return { next, close: () => ctrl.abort() };
+  async function login(username, pin, side) {
+    const r = await rpc('st_login', { p_username: username, p_pin: pin, p_side: side || null });
+    if (r.status !== 200 || r.body.error) throw new Error(`login ${username}: ${JSON.stringify(r.body)}`);
+    const token = r.body.token;
+    return { token, user: r.body.user, call: (fn, args = {}) => rpc(fn, { p_token: token, ...args }) };
+  }
+  const mgr = await login('mgr', '9999');
+  for (const [u, role] of [['busser1', 'busser'], ['runner1', 'runner'], ['host1', 'host'], ['barw', 'bartender'], ['barl', 'bartender']]) {
+    const r = await mgr.call('st_staff_save', { p_id: null, p_username: u, p_display_name: u, p_role: role, p_pin: '1234', p_active: true });
+    if (r.status !== 200 || r.body.error) throw new Error(JSON.stringify(r.body));
+  }
+
+  async function close() {
+    await new Promise(r => server.close(r));
+    await pool.end(); await db.end();
+    const a = new Client({ connectionString: ADMIN_URL }); await a.connect();
+    await a.query(`drop database if exists ${name} with (force)`); await a.end();
+  }
+  return { base, db, rpc, login, mgr, close };
 }
 
-module.exports = { boot, login, stream };
+const send = (who, section, side, item_type, item_text, extra = {}) =>
+  who.call('st_create_request', { p_section: section, p_side: side, p_auto_side: extra.auto_side ?? side, p_item_type: item_type,
+    p_item_text: item_text, p_transcript_raw: extra.transcript_raw ?? null, p_client_key: extra.client_key ?? null });
+
+module.exports = { boot, send };

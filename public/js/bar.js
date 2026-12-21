@@ -19,7 +19,7 @@
   function render() {
     if (!snap || !config) return;
     $('side-header').textContent = config.sides[snap.side]?.header || sideLabel(snap.side);
-    const cov = snap.covering_sides || [];
+    const cov = Object.keys(config.sides).filter(id => id !== snap.side && !snap.presence[id]);
     $('covering').classList.toggle('hidden', !cov.length);
     $('covering').textContent = cov.length ? `COVERING ${cov.map(sideLabel).join(' + ')} — no bartender logged in there` : '';
 
@@ -61,7 +61,8 @@
     if (pending.has(id) || !connected) return;
     pending.add(id); render();
     try {
-      await ServTek.api(`/requests/${id}/done`, { method: 'POST' });
+      await ServTek.rpc('st_complete', { p_id: id });
+      ServTek.notifyChanged();
       // Remove right away; the next snapshot confirms it.
       snap.requests = snap.requests.filter(r => r.id !== id);
     } catch (err) {
@@ -71,19 +72,18 @@
   });
 
   (async function init() {
-    const me = await ServTek.api('/me');
-    $('who').textContent = me.user.display_name;
-    config = await ServTek.api('/config');
+    const me = await ServTek.requirePage(['bartender']);
+    $('who').textContent = me.display_name;
+    config = await ServTek.loadConfig();
+    ServTek.watchConfig(c => { config = c; render(); });
     ServTek.connectLive({
+      getConfig: () => config,
       onStatus: c => {
         connected = c;
         ServTek.renderConnBanner(c, 'Showing the last queue loaded. DONE is paused until it reconnects.');
         render();
       },
-      onSnapshot: async s => {
-        if (snap && s.config_version !== snap.config_version) { try { config = await ServTek.api('/config'); } catch {} }
-        snap = s; render();
-      },
+      onSnapshot: s => { snap = s; render(); },
     });
   })().catch(e => flash(`Couldn’t load: ${ServTek.esc(e.message)}`, 10000));
 })();

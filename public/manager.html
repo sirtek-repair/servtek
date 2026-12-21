@@ -7,18 +7,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>ServTek · Manager</title>
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body class="manager mgr">
 <div id="conn-banner" class="conn-banner hidden"></div>
 <header class="topbar">
   <span class="brand">SERVTEK · MANAGER</span>
   <span class="who" id="who"></span>
-  <a href="/host">Host screen</a>
-  <a href="/entry">Order entry</a>
+  <a href="host.html">Host screen</a>
+  <a href="fallback-sheet.html" target="_blank">Paper sheet</a>
+  <a href="entry.html">Order entry</a>
   <button class="logout" onclick="ServTek.logout()">Log out</button>
 </header>
 <nav class="mgr-nav" id="tabs">
@@ -26,6 +27,7 @@
   <button data-tab="report">Report</button>
   <button data-tab="recon">Reconcile<span class="badge hidden" id="recon-badge"></span></button>
   <button data-tab="requests">Requests</button>
+  <button data-tab="staff">Staff</button>
 </nav>
 <main>
   <div class="toolbar hidden" id="night-bar">
@@ -59,9 +61,15 @@
     <p class="note">Every request for the night, newest first. "Heard" shows the raw voice transcript when it differs from what was sent. "Server visited in 5 min?" is optional.</p>
     <div id="requests"></div>
   </section>
+  <section id="tab-staff" class="hidden">
+    <div id="staff"></div>
+  </section>
 </main>
 <div class="flash hidden" id="flash"></div>
-<script src="/js/common.js"></script>
-<script src="/js/manager.js"></script>
+<script src="supabase-config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/common.js"></script>
+<script src="js/reports.js"></script>
+<script src="js/manager.js"></script>
 </body>
 </html>

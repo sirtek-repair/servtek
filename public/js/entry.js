@@ -12,7 +12,7 @@
   const sectionObj = () => S.config.sections.find(s => s.id === S.section);
   const currentSide = () => S.sideOverride || sectionObj()?.side;
   const sideLabel = id => S.config.sides[id]?.label || id;
-  const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
+  const newKey = ServTek.newKey;
   const TYPE_LABEL = { drink: 'Drink', food: 'Food', napkins: 'Napkins', utensils: 'Utensils', check: 'Check', other: 'Other' };
 
   // ---------- rendering ----------
@@ -113,7 +113,7 @@
   }
 
   function buildPayload(item_type, item_text, transcript_raw) {
-    return { section: S.section, side: currentSide(), item_type, item_text, transcript_raw: transcript_raw || null, client_key: newKey() };
+    return { section: S.section, side: currentSide(), auto_side: sectionObj().side, item_type, item_text, transcript_raw: transcript_raw || null, client_key: newKey() };
   }
 
   async function send(payload, { clearText } = {}) {
@@ -122,7 +122,10 @@
     S.sending = true; renderLock();
     const where = `${ServTek.esc(S.config.sections.find(s => s.id === payload.section)?.label)} · ${ServTek.esc(sideLabel(payload.side))}`;
     try {
-      const res = await ServTek.api('/requests', { method: 'POST', body: payload });
+      const res = await ServTek.rpc('st_create_request', {
+        p_section: payload.section, p_side: payload.side, p_auto_side: payload.auto_side, p_item_type: payload.item_type,
+        p_item_text: payload.item_text, p_transcript_raw: payload.transcript_raw, p_client_key: payload.client_key });
+      ServTek.notifyChanged();
       // Reset for the next request: section must be picked again so nothing goes to the wrong side.
       S.section = null; S.sideOverride = null;
       if (clearText) resetText();
@@ -140,7 +143,8 @@
 
   async function undo(id) {
     try {
-      await ServTek.api(`/requests/${id}/cancel`, { method: 'POST' });
+      await ServTek.rpc('st_cancel', { p_id: id });
+      ServTek.notifyChanged();
       flash('info', 'Undone. Request removed.', null, 2500);
     } catch (e) { flash('bad', `Couldn’t undo: ${ServTek.esc(e.message)}`, null, 4000); }
   }
@@ -219,21 +223,20 @@
 
   // ---------- startup ----------
   async function loadConfig() {
-    S.config = await ServTek.api('/config');
+    S.config = await ServTek.loadConfig();
     if (S.section && !sectionObj()) S.section = null;
     renderDrinks(); render(); renderSuggestions();
   }
 
   (async function init() {
-    const me = await ServTek.api('/me');
-    $('who').textContent = `${me.user.display_name} · ${me.user.role}`;
+    const me = await ServTek.requirePage(['busser', 'runner', 'manager']);
+    $('who').textContent = `${me.display_name} · ${me.role}`;
     await loadConfig();
-    let configVersion = null;
+    ServTek.watchConfig(c => { S.config = c; if (S.section && !sectionObj()) S.section = null; renderDrinks(); render(); renderSuggestions(); });
     ServTek.connectLive({
+      getConfig: () => S.config,
       onStatus: c => { S.connected = c; ServTek.renderConnBanner(c, 'Sending is paused. Nothing you already sent is lost.'); renderLock(); },
       onSnapshot: snap => {
-        if (configVersion && snap.config_version !== configVersion) loadConfig().catch(() => {});
-        configVersion = snap.config_version;
         mine = snap.requests || []; renderMine();
       },
     });
