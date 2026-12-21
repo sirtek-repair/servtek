@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ServTek">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<title>ServTek · Log in</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="login">
+  <h1>ServTek</h1>
+  <p style="color:var(--muted);margin-top:0">Staff only</p>
+  <form id="form" autocomplete="off">
+    <input id="username" placeholder="Name" autocapitalize="none" autocorrect="off" required>
+    <input id="pin" placeholder="PIN" type="password" inputmode="numeric" pattern="[0-9]*" required>
+    <div class="error" id="error"></div>
+    <button class="btn-primary" type="submit">Log in</button>
+  </form>
+  <div id="side-pick" class="hidden">
+    <p style="font-size:22px;font-weight:800">Which bar side is this iPad?</p>
+    <div id="sides"></div>
+    <button type="button" class="btn-primary" style="background:var(--surface2);color:var(--text)" onclick="location.reload()">Back</button>
+  </div>
+</div>
+<script src="/js/common.js"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  async function attempt(side) {
+    $('error').textContent = '';
+    try {
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: $('username').value, pin: $('pin').value, side }) });
+      const data = await r.json();
+      if (r.ok) return location.replace(data.home);
+      if (data.need_side) {
+        $('form').classList.add('hidden'); $('side-pick').classList.remove('hidden');
+        $('sides').innerHTML = Object.entries(data.sides).map(([id, s]) =>
+          `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('');
+        return;
+      }
+      $('error').textContent = data.error || 'Login failed';
+    } catch { $('error').textContent = 'No connection to ServTek'; }
+  }
+  $('form').addEventListener('submit', e => { e.preventDefault(); attempt(); });
+  $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });
+})();
+</script>
+</body>
+</html>
