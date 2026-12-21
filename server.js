@@ -5,6 +5,8 @@ const auth = require('./src/auth');
 const cfg = require('./src/config');
 const reqs = require('./src/requests');
 const live = require('./src/live');
+const reports = require('./src/reports');
+const { nightOf, isNight } = require('./src/time');
 
 const app = express();
 app.set('trust proxy', true);
@@ -24,8 +26,7 @@ app.get('/', (req, res) => req.user ? res.redirect(HOME[req.user.role]) : res.se
 app.get('/entry', page('entry.html', ['busser', 'runner', 'manager']));
 app.get('/bar', page('bar.html', ['bartender']));
 app.get('/host', page('host.html', ['host', 'manager']));
-// Until the manager screen is built, managers land on host dispatch (they see everything there).
-app.get('/manager', page('host.html', ['manager']));
+app.get('/manager', page('manager.html', ['manager']));
 app.get('/fallback-sheet', require('./src/fallback-sheet'));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: 0 }));
 
@@ -33,7 +34,7 @@ app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: 0
 const api = express.Router();
 const wrap = fn => (req, res) => {
   try { fn(req, res); } catch (e) {
-    if (e instanceof reqs.ApiError) return res.status(e.status).json({ error: e.message });
+    if (e instanceof reqs.ApiError || (e.status >= 400 && e.status < 500)) return res.status(e.status).json({ error: e.message });
     console.error(e); res.status(500).json({ error: 'Server error' });
   }
 };
@@ -85,6 +86,44 @@ api.post('/requests/:id/cancel', auth.requireRole('busser', 'runner', 'manager')
   const r = reqs.cancelRequest(Number(req.params.id), req.user);
   live.broadcast();
   res.json({ request: r });
+}));
+
+// ---- optional "server visited in 5 min?" (host or manager) ----
+api.post('/requests/:id/visit-check', auth.requireRole('host', 'manager'), wrap((req, res) => {
+  const answer = req.body?.answer ?? null;
+  reports.setVisitCheck(Number(req.params.id), answer, req.user);
+  res.json({ ok: true, answer });
+}));
+
+// ---- manager ----
+const mgr = auth.requireRole('manager');
+const nightParam = req => {
+  const n = req.query.night || nightOf(new Date().toISOString());
+  if (!isNight(n)) throw new reqs.ApiError(400, 'night must be YYYY-MM-DD');
+  return n;
+};
+api.get('/manager/night', mgr, (req, res) => res.json({ night: nightOf(new Date().toISOString()) }));
+api.get('/manager/report', mgr, wrap((req, res) => res.json(reports.report(nightParam(req)))));
+api.get('/manager/requests', mgr, wrap((req, res) => {
+  const night = nightParam(req);
+  res.json({ night, requests: reports.nightRows(night, { includeCancelled: true }).map(r => ({
+    id: r.id, created_at: r.created_at, hour_block: r.hour_block, section_label: r.section_label, side_label: r.side_label,
+    item_type: r.item_type, item_text: r.item_text, transcript_raw: r.transcript_raw, created_by_name: r.created_by_name,
+    status: r.status, escalated_at: r.escalated_at, host_response_sec: r.host_response_sec,
+    bartender_completion_sec: r.bartender_completion_sec, visit_check: r.visit_check })) });
+}));
+const csvSend = (fn, name) => wrap((req, res) => {
+  const night = nightParam(req);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="servtek-${name}-${night}.csv"`);
+  res.send('\ufeff' + fn(night)); // BOM so Excel reads the file as UTF-8
+});
+api.get('/manager/export/requests.csv', mgr, csvSend(reports.requestsCsv, 'requests'));
+api.get('/manager/export/report.csv', mgr, csvSend(reports.reportCsv, 'report'));
+api.get('/manager/reconcile', mgr, wrap((req, res) => res.json(reports.reconcile(nightParam(req)))));
+api.post('/manager/toast-count', mgr, wrap((req, res) => {
+  reports.setToastCount(req.body || {}, req.user);
+  res.json(reports.reconcile(req.body.night));
 }));
 
 app.use('/api', api);

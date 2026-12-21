@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<title>ServTek · Manager</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="manager mgr">
+<div id="conn-banner" class="conn-banner hidden"></div>
+<header class="topbar">
+  <span class="brand">SERVTEK · MANAGER</span>
+  <span class="who" id="who"></span>
+  <a href="/host">Host screen</a>
+  <a href="/entry">Order entry</a>
+  <button class="logout" onclick="ServTek.logout()">Log out</button>
+</header>
+<nav class="mgr-nav" id="tabs">
+  <button data-tab="live" class="active">Live<span class="badge hidden" id="late-badge"></span></button>
+  <button data-tab="report">Report</button>
+  <button data-tab="recon">Reconcile<span class="badge hidden" id="recon-badge"></span></button>
+  <button data-tab="requests">Requests</button>
+</nav>
+<main>
+  <div class="toolbar hidden" id="night-bar">
+    <label for="night" style="color:var(--muted);font-weight:700">Night</label>
+    <input type="date" id="night">
+    <button type="button" id="refresh">Refresh</button>
+  </div>
+
+  <section id="tab-live">
+    <div class="presence" id="presence" style="padding:0 0 8px"></div>
+    <h2 class="sec">Escalated — over <span class="ovm">3</span> min, not dispatched</h2>
+    <div id="escalated"></div>
+    <h2 class="sec">All open requests</h2>
+    <div id="open"></div>
+  </section>
+
+  <section id="tab-report" class="hidden">
+    <div class="toolbar">
+      <a class="btn primary" id="csv-requests" href="#">Download requests CSV</a>
+      <a class="btn" id="csv-report" href="#">Download report CSV</a>
+    </div>
+    <div id="report"></div>
+  </section>
+
+  <section id="tab-recon" class="hidden">
+    <p class="note">Enter the Toast drink count for the whole night, and by side or hour block if you have it. Empty a box to clear it. Any difference from the ServTek count is flagged red. ServTek counts drink requests, so a request for "two Margarita" counts as 1.</p>
+    <div id="recon"></div>
+  </section>
+
+  <section id="tab-requests" class="hidden">
+    <p class="note">Every request for the night, newest first. "Heard" shows the raw voice transcript when it differs from what was sent. "Server visited in 5 min?" is optional.</p>
+    <div id="requests"></div>
+  </section>
+</main>
+<div class="flash hidden" id="flash"></div>
+<script src="/js/common.js"></script>
+<script src="/js/manager.js"></script>
+</body>
+</html>

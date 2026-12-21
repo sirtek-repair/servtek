@@ -52,14 +52,18 @@ src/auth.js             PIN login, signed session cookie, roles
 src/requests.js         request lifecycle
 src/live.js             SSE hub, bartender presence → COVERING
 src/fallback-sheet.js   printable paper sheet at /fallback-sheet
-public/                 login, entry (busser/runner), bar (bartender iPad), host (dispatch), js/css
+src/time.js             night / hour-block rules (timezone-aware)
+src/reports.js          report stats, CSV, reconciliation, visit checks
+public/                 login, entry (busser/runner), bar (bartender iPad), host (dispatch), manager, js/css
 scripts/                user management, demo seed
 test/                   API + drink-matching tests
 ```
 
 ## Status
-Built: login, busser/runner entry, bartender queue, host dispatch, escalation, COVERING, connection-lost handling, paper fallback sheet.
-Next: manager screen (escalations, report, CSV, reconciliation, visit check). Until then, managers land on host dispatch.
+Built: login, busser/runner entry, bartender queue, host dispatch, manager screen (live escalations, report with median/p90 by section, side, hour block and busser/runner, CSV export, Toast reconciliation, request review with "server visited in 5 min?"), escalation, COVERING, connection-lost handling, paper fallback sheet.
+Next: the full simulated party on the real iPads and Wi-Fi before beta sign-off.
+
+A "night" runs from 5 a.m. to 5 a.m. local time (`night_rollover_hour`, `timezone` in the config), so requests after midnight count toward the night they belong to. p90 is nearest-rank.
 
 ## Open questions for the owner (before beta)
 - Real name of the non-window bar side (placeholder: LEFT SIDE).
