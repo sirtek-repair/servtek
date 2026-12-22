@@ -31,7 +31,7 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 2. **Load the database:** Supabase → SQL Editor → New query → paste all of [`supabase/schema.sql`](supabase/schema.sql) → Run. **Run it again after every ServTek update that changes this file**; it upgrades the database in place and keeps all data.
 3. **Create the owner account** in the same SQL Editor, then add each restaurant's first manager on the owner screen (`admin.html`):
    ```sql
-   select st_owner_setup('Your Name', 'a long password, 12+ characters');
+   select st_owner_setup('Your Name', 'a long password with letters and numbers, 12+ characters');
    ```
 4. **Connect the app to Supabase:** edit [`public/supabase-config.js`](public/supabase-config.js) and fill in the project **URL** and **anon (public) key** from Supabase → Project Settings → API. Never put the `service_role` key there.
 5. **Turn on GitHub Pages:** repo → Settings → Pages → Source: **GitHub Actions**. Every push to `main` publishes the app to `https://<owner>.github.io/servtek/`.
@@ -39,7 +39,7 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 
 ## Owner screen (SiR Tek)
 
-`https://sirtek-repair.github.io/servtek/admin.html`: the owner account, which belongs to no restaurant and has no dashboards. It logs in with a **name and password** (12+ characters; 10 wrong tries in 15 minutes pause it; logins last 12 hours).
+`https://sirtek-repair.github.io/servtek/admin.html`: the owner account, which belongs to no restaurant and has no dashboards. It logs in with a **name and password** (12+ characters with letters and numbers, not mostly your name; 10 wrong tries in 15 minutes pause it; logins last 12 hours).
 
 - **restaurants:** every restaurant at a glance (who's on now, staff, requests, average time to done and % late over 7 days), add a restaurant, and open one to manage its **staff** (including its first manager), **floor**, **wi-fi**, a **night report** with CSV, and its **name / on-off** (off logs everyone there out; nothing is deleted).
 - **trends:** by week or by night: average time to done, % late and number of requests, plus how much faster it has become (first 2 vs last 2 finished weeks). **All restaurants** adds every location together into one line; **compare** shows any combination of restaurants side by side (up to 4 at once; pick one to see that location alone).
@@ -47,7 +47,7 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 
 Create the owner (or reset its password) in the SQL Editor:
 ```sql
-select st_owner_setup('Your Name', 'a long password, 12+ characters');
+select st_owner_setup('Your Name', 'a long password with letters and numbers, 12+ characters');
 ```
 
 ## Logins and dashboards

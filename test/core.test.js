@@ -539,6 +539,10 @@ test('owner account: separate login, every restaurant, staff / floor / wi-fi any
   assert.equal((await env.rpc('st_owner_login', { p_name: 'Owner One', p_password: 'wrong-password-1' })).body.error, 'ST401');
   assert.equal((await env.rpc('st_owner_setup', { p_name: 'x', p_password: 'yyyyyyyyyyyyyyyy' })).status, 401, 'owner setup is SQL-editor only');
   await assert.rejects(env.db.query(`select st_owner_setup('Short', 'short')`), /12 characters/);
+  await assert.rejects(env.db.query(`select st_owner_setup('Letters', 'only-letters-here')`), /letters and numbers/);
+  await assert.rejects(env.db.query(`select st_owner_setup('Digits', '123456789012')`), /letters and numbers/);
+  await assert.rejects(env.db.query(`select st_owner_setup('Sir Tek', 'SirTek1234')`), /12 characters/);
+  await assert.rejects(env.db.query(`select st_owner_setup('Sir Tek', 'sirtek-12345')`), /mostly your name/);
   assert.equal((await ow.call('st_owner_me')).body.name, 'Owner One');
   assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: 'owner-password-123', p_side: null })).code, 'ST401', 'no dashboards with the owner password');
   // add a restaurant and its first manager
@@ -575,6 +579,7 @@ test('owner account: separate login, every restaurant, staff / floor / wi-fi any
   // password change logs out the owner's other devices
   const other = (await env.rpc('st_owner_login', { p_name: 'Owner One', p_password: 'owner-password-123' })).body.token;
   assert.equal((await ow.call('st_owner_change_password', { p_old: 'nope', p_new: 'another-password-9' })).body.error, 'ST401');
+  assert.equal((await ow.call('st_owner_change_password', { p_old: 'owner-password-123', p_new: 'no-numbers-at-all' })).code, 'ST400', 'new password needs numbers');
   assert.equal((await ow.call('st_owner_change_password', { p_old: 'owner-password-123', p_new: 'another-password-9' })).status, 200);
   assert.equal((await env.rpc('st_owner_me', { p_token: other })).code, 'ST401');
   await ow.call('st_owner_change_password', { p_old: 'another-password-9', p_new: 'owner-password-123' });

@@ -938,6 +938,20 @@ $$;
 -- ---------- owner account (admin.html): every restaurant, no dashboards ----------
 drop function if exists st_owner_create_restaurant(text,text,text,text,text,text);
 drop function if exists st_owner_restaurants(text);
+-- Owner password rules: 12+ characters, with letters and numbers, and not the owner's name.
+create or replace function st_owner_password_rules(p_password text, p_name text) returns void
+language plpgsql immutable as $$
+declare pw text := coalesce(p_password, ''); nm text;
+begin
+  if length(pw) < 12 or pw !~ '[A-Za-z]' or pw !~ '[0-9]' then
+    perform st_err('ST400', 'The password needs at least 12 characters, with letters and numbers');
+  end if;
+  nm := lower(regexp_replace(coalesce(p_name, ''), '\s', '', 'g'));
+  if length(nm) >= 3 and length(replace(lower(pw), nm, '')) < 8 then
+    perform st_err('ST400', 'The password can’t be mostly your name');
+  end if;
+end $$;
+
 
 -- Create the owner, or reset an owner's password (also logs out their devices). SQL editor only:
 --   select st_owner_setup('Your Name', 'a long password, 12+ characters');
@@ -946,7 +960,7 @@ language plpgsql security definer set search_path = public, extensions as $$
 declare nm text := left(trim(coalesce(p_name, '')), 40); oid bigint;
 begin
   if nm = '' then perform st_err('ST400', 'Enter a name'); end if;
-  if length(coalesce(p_password, '')) < 12 then perform st_err('ST400', 'The password must be at least 12 characters'); end if;
+  perform st_owner_password_rules(p_password, p_name);
   select id into oid from st_owners where lower(name) = lower(nm);
   if oid is null then
     insert into st_owners (name, pass_hash) values (nm, crypt(p_password, gen_salt('bf', 10)));
@@ -1021,7 +1035,7 @@ declare oid bigint := st_owner_auth(p_token); h text;
 begin
   select pass_hash into h from st_owners where id = oid;
   if h <> crypt(coalesce(p_old, ''), h) then return jsonb_build_object('error', 'ST401', 'message', 'Current password is wrong'); end if;
-  if length(coalesce(p_new, '')) < 12 then perform st_err('ST400', 'The new password must be at least 12 characters'); end if;
+  perform st_owner_password_rules(p_new, (select name from st_owners where id = oid));
   update st_owners set pass_hash = crypt(p_new, gen_salt('bf', 10)) where id = oid;
   update st_owner_sessions set ended_at = now() where owner_id = oid and ended_at is null and token <> p_token;
   perform st_owner_note(oid, null, 'changed password');
