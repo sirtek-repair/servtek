@@ -43,6 +43,10 @@ async function boot() {
     const who = { token, user: r.body.user, call: (fn, args = {}) => rpc(fn, { p_token: token, ...args }) };
     return who;
   }
+  // The owner account (admin.html): name + password, no restaurant.
+  await db.query(`select st_owner_setup('Owner One', 'owner-password-123')`);
+  const ol = await rpc('st_owner_login', { p_name: 'owner one', p_password: 'owner-password-123' });
+  const owner = { token: ol.body.token, call: (fn, args = {}) => rpc(fn, { p_token: ol.body.token, ...args }) };
   const mgr = await login('999999');
   await mgr.call('st_switch', { p_role: 'manager', p_side: null }); // managers pick a dashboard after login
   for (const [u, role, pin] of [['busser1', 'busser', '1111'], ['runner1', 'runner', '2222'], ['host1', 'host', '3333'], ['barw', 'bartender', '4444'], ['barl', 'bartender', '5555']]) {
@@ -56,7 +60,7 @@ async function boot() {
     const a = new Client({ connectionString: ADMIN_URL }); await a.connect();
     await a.query(`drop database if exists ${name} with (force)`); await a.end();
   }
-  return { base, db, rpc, login, mgr, close };
+  return { base, db, rpc, login, mgr, owner, close };
 }
 
 // Busser → bar drink for one side.

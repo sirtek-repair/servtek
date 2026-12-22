@@ -19,7 +19,8 @@
 
   // ---------- tabs ----------
   // Top tabs: live, send, admin (report / requests / staff), settings.
-  const ADMIN = ['report', 'requests', 'staff', 'floor', 'wifi', 'restaurants'];
+  let floorEditor = null;
+  const ADMIN = ['report', 'requests', 'staff', 'floor', 'wifi'];
   let lastAdmin = 'report';
   function showTab(t) {
     if (t === 'admin') t = lastAdmin;
@@ -29,7 +30,7 @@
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === top));
     document.querySelectorAll('#admin-nav [data-sub]').forEach(b => b.classList.toggle('active', b.dataset.sub === t));
     $('admin-nav').classList.toggle('hidden', top !== 'admin');
-    for (const id of ['live', 'send', 'report', 'requests', 'staff', 'floor', 'wifi', 'restaurants', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    for (const id of ['live', 'send', 'report', 'requests', 'staff', 'floor', 'wifi', 'settings']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
     $('night-bar').classList.toggle('hidden', !['report', 'requests'].includes(t));
     history.replaceState(null, '', t === 'live' ? location.pathname : `#${t}`);
     loadTab();
@@ -44,7 +45,7 @@
       if (tab === 'report') await loadReport();
       else if (tab === 'requests') await loadRequests();
       else if (tab === 'staff') renderStaff(await ServTek.rpc('st_staff_list'));
-      else if (tab === 'floor' || tab === 'restaurants') await window.ServTekFloor.load(tab);
+      else if (tab === 'floor') await floorEditor.load();
     } catch (e) { flash(`Couldn’t load: ${esc(e.message)}`); }
   }
 
@@ -235,8 +236,9 @@
     $('me-rest').textContent = me.restaurant?.name || '';
     $('set-pin').onclick = () => ServTek.openChangePin(me);
     if (me.demo) $('set-pin').remove();
-    window.ServTekFloor.setup(me);
-    window.ServTekFloorSaved = async () => { config = await ServTek.loadConfig(); renderLive(); };
+    floorEditor = ServTekFloorEditor($('floor-edit'), { readOnly: !!me.demo,
+      load: () => ServTek.rpc('st_floor'), save: floor => ServTek.rpc('st_floor_save', { p_floor: floor }),
+      onSaved: async () => { config = await ServTek.loadConfig(); renderLive(); } });
     // guest wi-fi (managers set it; everyone can show it from the wi-fi button)
     const wf = $('wifi-form');
     ServTek.rpc('st_wifi').then(w => { wf.ssid.value = w.ssid || ''; wf.password.value = w.password || ''; }).catch(() => {});
@@ -259,7 +261,7 @@
     const first = await ServTek.rpc('st_queue');
     ServTek.syncClock(first.server_now);
     $('night').value = ServTekReports.nightOf(new Date(ServTek.serverNow()).toISOString(), config);
-    if (/^#(settings|send|admin|report|requests|staff|floor|wifi|restaurants)$/.test(location.hash)) showTab(location.hash.slice(1));
+    if (/^#(settings|send|admin|report|requests|staff|floor|wifi)$/.test(location.hash)) showTab(location.hash.slice(1));
     ServTek.connectLive({
       getConfig: () => config,
       onStatus: c => {

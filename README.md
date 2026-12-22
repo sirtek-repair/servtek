@@ -18,7 +18,7 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 
 - Restaurants now: **Milly's** (code `millys`, the pilot), **Ray's** (code `rays`, no staff yet) and the **demo** (code `demo`).
 - **Linking a device:** open `https://sirtek-repair.github.io/servtek/index.html?r=millys` (or `?r=rays`) and add it to the home screen. A device without a link asks for the restaurant code once and remembers it. PINs only need to be unique within a restaurant.
-- **Adding a restaurant (owner):** the owner (the first manager ever created) has **admin → restaurants**, which lists every restaurant (staff, who's on now, requests and average time over 7 days, the device link) and adds a restaurant with its code, name, time zone and first manager. The same form adds the first manager of an empty restaurant such as Ray's. Or in the SQL Editor:
+- **Adding a restaurant:** on the owner screen (below), or in the SQL Editor:
   ```sql
   insert into st_restaurants (code, name, floor) values ('newplace', 'New Place', st_default_floor());
   select st_bootstrap_manager('newplace', 'Manager Name', '1234');
@@ -29,13 +29,26 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 
 1. **Create a Supabase project** for ServTek (separate from other apps).
 2. **Load the database:** Supabase → SQL Editor → New query → paste all of [`supabase/schema.sql`](supabase/schema.sql) → Run. **Run it again after every ServTek update that changes this file**; it upgrades the database in place and keeps all data.
-3. **Create the first manager** in the same SQL Editor (restaurant code, your name and a 4–8 digit PIN). The first manager ever created is the owner:
+3. **Create the owner account** in the same SQL Editor, then add each restaurant's first manager on the owner screen (`admin.html`):
    ```sql
-   select st_bootstrap_manager('millys', 'Your Name', '123456');
+   select st_owner_setup('Your Name', 'a long password, 12+ characters');
    ```
 4. **Connect the app to Supabase:** edit [`public/supabase-config.js`](public/supabase-config.js) and fill in the project **URL** and **anon (public) key** from Supabase → Project Settings → API. Never put the `service_role` key there.
 5. **Turn on GitHub Pages:** repo → Settings → Pages → Source: **GitHub Actions**. Every push to `main` publishes the app to `https://<owner>.github.io/servtek/`.
 6. Log in with the manager PIN and add staff in **Manager → Staff**.
+
+## Owner screen (SiR Tek)
+
+`https://sirtek-repair.github.io/servtek/admin.html`: the owner account, which belongs to no restaurant and has no dashboards. It logs in with a **name and password** (12+ characters; 10 wrong tries in 15 minutes pause it; logins last 12 hours).
+
+- **restaurants:** every restaurant at a glance (who's on now, staff, requests, average time to done and % late over 7 days), add a restaurant, and open one to manage its **staff** (including its first manager), **floor**, **wi-fi**, a **night report** with CSV, and its **name / on-off** (off logs everyone there out; nothing is deleted).
+- **trends:** each restaurant by week or by night: average time to done, % late and number of requests, plus how much faster it has become (first 2 weeks vs last 2 finished weeks).
+- **change log:** everything changed from the owner screen.
+
+Create the owner (or reset its password) in the SQL Editor:
+```sql
+select st_owner_setup('Your Name', 'a long password, 12+ characters');
+```
 
 ## Logins and dashboards
 
@@ -67,6 +80,7 @@ Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and
 ```
 public/                 the web app (published to GitHub Pages)
   index.html            restaurant code (once per device) + PIN login + dashboard picker
+  admin.html            owner screen: restaurants, staff, floor, wi-fi, night reports, trends, change log
   busser.html           bar supply requests (both sides) + send drinks to a bar side
   runner.html           section + table/seat + request → host, or log it (I’ll handle it)
   bar.html              bartender iPad: drink queue (one per side) + supplies to the busser

@@ -1,0 +1,336 @@
+// Owner screen (admin.html): the SiR Tek owner account. Not staff of any restaurant and has no dashboards.
+//   restaurants: every restaurant at a glance, add one; open one for its staff, floor, wi-fi, night report, name / on-off
+//   trends:      how each restaurant is doing over time (by week or by night), and how much it has improved
+//   change log:  everything changed from this screen
+// The owner login is kept apart from staff logins on this device (its own token).
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = ServTek.esc;
+  const TOKEN = 'servtek_owner_token';
+  const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
+  const token = () => localStorage.getItem(TOKEN) || '';
+  // Owner calls carry the owner token; a lapsed login goes back to the login form.
+  async function call(fn, args = {}) {
+    try { return await ServTek.rpc(fn, { p_token: token(), ...args }, { auth: false }); }
+    catch (e) { if (e.code === 'ST401' || e.status === 401) { localStorage.removeItem(TOKEN); showLogin(); } throw e; }
+  }
+  const mins = s => (s == null ? '—' : `${ServTekReports.minutesUp(s)} min`);
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) : null);
+  const DASHES = ['manager', 'bartender', 'host', 'runner', 'busser'];
+  // Line colors per restaurant, in this fixed order (checked for color-blind separation on the dark surface).
+  const COLORS = ['#338ced', '#d28e05', '#00a888', '#9887ef'];
+  let restaurants = [], current = null, floorEditor = null, currentFloor = null;
+
+  // ---------- login ----------
+  function showLogin() { $('app').classList.add('hidden'); $('login-view').classList.remove('hidden'); document.body.classList.add('login-page'); }
+  function showApp(me) {
+    $('login-view').classList.add('hidden'); $('app').classList.remove('hidden'); document.body.classList.remove('login-page');
+    $('who').textContent = me.name; $('me-name').textContent = me.name;
+    showTab('restaurants');
+  }
+  $('login-form').addEventListener('submit', async e => {
+    e.preventDefault(); $('login-error').textContent = '';
+    const f = e.target;
+    try {
+      const r = await ServTek.rpc('st_owner_login', { p_name: f.name.value, p_password: f.password.value }, { auth: false });
+      localStorage.setItem(TOKEN, r.token); f.password.value = '';
+      showApp(r.owner);
+    } catch (x) { $('login-error').textContent = x.network ? 'no connection' : x.message; f.password.value = ''; }
+  });
+  $('logout').addEventListener('click', async () => {
+    try { await call('st_owner_logout'); } catch {}
+    localStorage.removeItem(TOKEN); showLogin();
+  });
+  $('pw-form').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target;
+    if (f.new1.value !== f.new2.value) { flash('the new passwords don’t match'); return; }
+    try { await call('st_owner_change_password', { p_old: f.old.value, p_new: f.new1.value }); f.reset(); flash('password changed. your other devices were logged out.', 'ok'); }
+    catch (x) { flash(esc(x.message)); }
+  });
+
+  // ---------- tabs ----------
+  function showTab(t) {
+    document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+    for (const id of ['restaurants', 'trends', 'log', 'account']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    if (t === 'restaurants') { closeRestaurant(); loadOverview(); }
+    else if (t === 'trends') loadTrends();
+    else if (t === 'log') loadLog();
+  }
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+
+  // ---------- restaurants overview ----------
+  const deviceLink = code => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}index.html?r=${encodeURIComponent(code)}`;
+  async function loadOverview() {
+    try { restaurants = await call('st_owner_restaurants'); } catch (e) { flash(`couldn’t load: ${esc(e.message)}`); return; }
+    const zones = ServTekFloor.ZONES;
+    $('rest-overview').innerHTML = `
+      <div class="rest-list">${restaurants.map(r => `<div class="card rest-card ${r.active ? '' : 'off'}">
+        <div class="rest-head"><b>${esc(r.name)}</b> <span class="muted">code: ${esc(r.code)}</span>
+          ${r.demo ? '<span class="demo-tag">demo</span>' : ''}${r.active ? '' : '<span class="tag late">turned off</span>'}</div>
+        <div class="rest-stats">
+          <span><b>${r.on_now}</b> on now</span><span><b>${r.staff}</b> staff</span>
+          <span><b>${r.requests_7d}</b> requests · 7 days</span><span><b>${mins(r.avg_done_sec_7d)}</b> avg to done</span>
+          <span><b>${r.requests_7d ? `${pct(r.late_7d, r.requests_7d)}%` : '—'}</b> late</span>
+        </div>
+        <div class="note">${r.demo ? 'the demo account (pin demo) uses this restaurant.' : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet — open it and add one under staff</b>'}`}</div>
+        <button type="button" class="btn-small" data-open="${esc(r.code)}">open</button>
+      </div>`).join('')}</div>
+      <h2 class="sec">add a restaurant</h2>
+      <p class="note">it starts with one bar side and two sections. then open it to add its first manager and set up the floor.</p>
+      <form id="rest-new" class="staff-form" autocomplete="off">
+        <input name="code" placeholder="code, e.g. rays" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        <input name="name" placeholder="restaurant name" maxlength="60" required>
+        <select name="tz" aria-label="time zone">${zones.map(z => `<option>${esc(z)}</option>`).join('')}</select>
+        <button type="submit">add</button>
+      </form>`;
+  }
+  $('rest-overview').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openRestaurant(b.dataset.open); });
+  $('rest-overview').addEventListener('submit', async e => {
+    if (e.target.id !== 'rest-new') return;
+    e.preventDefault(); const f = e.target;
+    const code = f.code.value.trim().toLowerCase();
+    if (restaurants.some(r => r.code === code)) { flash('that code is taken'); return; }
+    try { await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true });
+      flash('added', 'ok', 2000); await loadOverview(); openRestaurant(code); }
+    catch (x) { flash(`not added — ${esc(x.message)}`); }
+  });
+
+  // ---------- one restaurant ----------
+  function closeRestaurant() { current = null; $('rest-detail').classList.add('hidden'); $('rest-overview').classList.remove('hidden'); }
+  $('back').addEventListener('click', () => { closeRestaurant(); loadOverview(); });
+  function openRestaurant(code) {
+    current = restaurants.find(r => r.code === code); if (!current) return;
+    $('rest-overview').classList.add('hidden'); $('rest-detail').classList.remove('hidden');
+    $('rd-title').textContent = current.name;
+    $('rd-link').innerHTML = current.demo ? 'the demo restaurant (pin demo).' :
+      `link for their devices: <a href="${esc(deviceLink(code))}">${esc(deviceLink(code))}</a>`;
+    floorEditor = ServTekFloorEditor($('rd-floor'), {
+      load: async () => (currentFloor = await call('st_owner_floor', { p_code: code })),
+      save: floor => call('st_owner_floor_save', { p_code: code, p_floor: floor }),
+    });
+    showSub('staff');
+  }
+  function showSub(t) {
+    document.querySelectorAll('#rd-nav [data-sub]').forEach(b => b.classList.toggle('active', b.dataset.sub === t));
+    for (const id of ['staff', 'floor', 'wifi', 'night', 'settings']) $(`rd-${id}`).classList.toggle('hidden', id !== t);
+    const code = current.code;
+    (async () => {
+      if (t === 'staff') renderStaff(await call('st_owner_staff_list', { p_code: code }));
+      else if (t === 'floor') await floorEditor.load();
+      else if (t === 'wifi') { const w = (await call('st_owner_wifi', { p_code: code })) || {}; $('wifi-form').ssid.value = w.ssid || ''; $('wifi-form').password.value = w.password || ''; }
+      else if (t === 'night') {
+        currentFloor = await call('st_owner_floor', { p_code: code });
+        if (!$('night').value) $('night').value = ServTekReports.nightOf(new Date(Date.now() - 864e5).toISOString(), floorConfig());
+        await loadNight();
+      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').active.checked = current.active; }
+    })().catch(e => flash(`couldn’t load: ${esc(e.message)}`));
+  }
+  $('rd-nav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) showSub(b.dataset.sub); });
+
+  // staff (same rules as the manager's staff tab; the owner can also add a restaurant's first manager)
+  const toggles = d => {
+    const mgr = d.includes('manager');
+    return `<div class="toggles">${DASHES.map(x => `<label class="toggle"><input type="checkbox" name="dash" value="${x}" ${mgr || d.includes(x) ? 'checked' : ''} ${x !== 'manager' && mgr ? 'disabled' : ''}><span>${ServTek.DASH_LABEL[x]}</span></label>`).join('')}</div>`;
+  };
+  const picked = el => {
+    const d = [...el.querySelectorAll('input[name=dash]')].filter(i => i.checked).map(i => i.value);
+    return d.includes('manager') ? DASHES.slice() : d;
+  };
+  document.addEventListener('change', e => {
+    const i = e.target.closest('#rd-staff input[name=dash][value=manager]'); if (!i) return;
+    i.closest('.toggles').querySelectorAll('input[name=dash]').forEach(x => { if (x.value !== 'manager') { x.checked = i.checked || x.checked; x.disabled = i.checked; } });
+  });
+  function renderStaff(list) {
+    const people = list.filter(p => p.display_name !== 'Demo' || !current.demo);
+    $('rd-staff').innerHTML = `
+      <form class="staff-form" id="staff-new" autocomplete="off">
+        <h3 class="sub" style="margin-top:0">add a person</h3>
+        <input name="display_name" placeholder="name" required>
+        <input name="pin" placeholder="4–8 digits" inputmode="numeric" pattern="[0-9]{4,8}" required>
+        <div class="full"><div class="k">dashboards they can open</div>${toggles(people.length ? ['busser'] : ['manager'])}</div>
+        <button type="submit">add</button>
+      </form>
+      ${people.length ? '' : '<p class="note"><b>no staff yet:</b> add the first manager (manager is already on above). they can add everyone else.</p>'}
+      <div class="staff-list">${people.map(p => `<div class="staff-card ${p.active ? '' : 'off'}" data-id="${p.id}">
+          <input name="display_name" value="${esc(p.display_name)}" aria-label="name">
+          <input name="pin" placeholder="new pin" inputmode="numeric" pattern="[0-9]{4,8}" aria-label="new pin">
+          <label class="toggle active-t"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><span>login on</span></label>
+          <div class="full">${toggles(p.dashboards && p.dashboards.length ? p.dashboards : [p.role])}</div>
+          <button type="button" data-save="${p.id}">save</button>
+        </div>`).join('')}</div>
+      <p class="note">pins only need to be different within this restaurant. turning a login off or changing its pin logs that person out.</p>`;
+  }
+  async function saveStaff(fields) {
+    try { renderStaff(await call('st_owner_staff_save', { p_code: current.code, ...fields })); flash('saved.', 'ok', 1500); }
+    catch (err) { flash(`not saved — ${esc(err.message)}`); }
+  }
+  $('rd-staff').addEventListener('submit', e => {
+    if (e.target.id !== 'staff-new') return;
+    e.preventDefault(); const f = e.target;
+    saveStaff({ p_id: null, p_display_name: f.display_name.value, p_dashboards: picked(f), p_pin: f.pin.value, p_active: true });
+  });
+  $('rd-staff').addEventListener('click', e => {
+    const b = e.target.closest('[data-save]'); if (!b) return;
+    const card = b.closest('.staff-card'), q = n => card.querySelector(`[name="${n}"]`);
+    saveStaff({ p_id: Number(card.dataset.id), p_display_name: q('display_name').value, p_dashboards: picked(card),
+      p_pin: q('pin').value.trim() || null, p_active: q('active').checked });
+  });
+
+  $('wifi-form').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target;
+    try { const w = await call('st_owner_wifi_save', { p_code: current.code, p_ssid: f.ssid.value, p_password: f.password.value });
+      flash(w.ssid ? `wi-fi saved: ${esc(w.ssid)}` : 'wi-fi cleared', 'ok', 2500); }
+    catch (x) { flash(`not saved — ${esc(x.message)}`); }
+  });
+  $('rest-edit').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target;
+    if (!f.active.checked && current.active && !confirm(`turn ServTek off at ${current.name}? everyone there is logged out.`)) return;
+    try {
+      restaurants = await call('st_owner_restaurant_save', { p_code: current.code, p_name: f.name.value, p_timezone: '', p_active: f.active.checked });
+      current = restaurants.find(r => r.code === current.code); $('rd-title').textContent = current.name;
+      flash('saved.', 'ok', 1500);
+    } catch (x) { flash(`not saved — ${esc(x.message)}`); }
+  });
+
+  // night report (same math as the manager's report)
+  const floorConfig = () => ServTek.normalizeFloor(currentFloor, { drinks: [] });
+  async function fetchNight() {
+    const c = floorConfig(), n = $('night').value;
+    const { from, to } = ServTekReports.nightRange(n);
+    const rows = await call('st_owner_requests_between', { p_code: current.code, p_from: from, p_to: to });
+    return { c, n, rows: ServTekReports.nightRows(rows, n, c, { includeCancelled: true }) };
+  }
+  async function loadNight() {
+    const { c, rows } = await fetchNight();
+    const rep = ServTekReports.report(rows.filter(r => r.status !== 'cancelled'), c), o = rep.overall;
+    const tbl = (title, groups) => groups.length ? `<h3 class="sub">${esc(title)}</h3><div class="tablewrap"><table class="data"><thead><tr><th></th><th>requests</th><th>done</th><th>late</th><th>avg to done</th><th>p90</th></tr></thead><tbody>${
+      groups.map(g => `<tr><td>${esc(g.label)}</td><td>${g.count}</td><td>${g.done}</td><td>${g.escalated}</td><td>${mins(g.bartender.avg)}</td><td>${mins(g.bartender.p90)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    $('night-report').innerHTML = o.count ? `<div class="cards">
+        <div class="card"><div class="k">requests</div><div class="v">${o.count}</div><div class="s">${o.done} done · ${o.escalated} late</div></div>
+        <div class="card"><div class="k">host dispatch</div><div class="v">${mins(o.host.avg)}</div><div class="s">average · p90 ${mins(o.host.p90)}</div></div>
+        <div class="card"><div class="k">time to done</div><div class="v">${mins(o.bartender.avg)}</div><div class="s">average · p90 ${mins(o.bartender.p90)}</div></div>
+      </div>${tbl('by flow', rep.by_flow)}${tbl('by section', rep.by_section)}${tbl('by hour block', rep.by_hour_block)}`
+      : '<p class="note">no requests that night.</p>';
+  }
+  $('night-load').addEventListener('click', () => loadNight().catch(e => flash(esc(e.message))));
+  $('night-csv').addEventListener('click', async () => {
+    try {
+      const { c, n, rows } = await fetchNight();
+      const url = URL.createObjectURL(new Blob(['\ufeff' + ServTekReports.requestsCsv(rows, c)], { type: 'text/csv;charset=utf-8' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: `servtek-${current.code}-${n}.csv` });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { flash(esc(e.message)); }
+  });
+
+  // ---------- trends ----------
+  let unit = 'week', trends = null;
+  $('unit').addEventListener('click', e => {
+    const b = e.target.closest('[data-unit]'); if (!b) return;
+    unit = b.dataset.unit; document.querySelectorAll('#unit [data-unit]').forEach(x => x.classList.toggle('on', x === b)); loadTrends();
+  });
+  // weighted averages over a run of buckets
+  function period(bs) {
+    const n = bs.reduce((a, b) => a + b.requests, 0), done = bs.reduce((a, b) => a + (b.avg_done_sec != null ? b.done : 0), 0);
+    return {
+      n, late: n ? bs.reduce((a, b) => a + b.late, 0) / n : null,
+      avg: done ? bs.reduce((a, b) => a + (b.avg_done_sec != null ? b.avg_done_sec * b.done : 0), 0) / done : null,
+    };
+  }
+  async function loadTrends() {
+    try { trends = await call('st_owner_trends', { p_unit: unit, p_count: unit === 'week' ? 12 : 30 }); }
+    catch (e) { flash(`couldn’t load: ${esc(e.message)}`); return; }
+    const all = trends.restaurants.map((r, i) => ({ ...r, color: COLORS[i] || '#8a8a8a' }));
+    const withData = all.filter(r => r.buckets.length);
+    const k = unit === 'week' ? 2 : 7, word = unit === 'week' ? 'weeks' : 'nights';
+    $('improve').innerHTML = withData.length ? `<div class="cards improve">${withData.map(r0 => {
+      const r = { ...r0, buckets: r0.buckets.filter(b => !b.current) }; // compare finished weeks / nights only
+      if (r.buckets.length < 2 * k) return `<div class="card"><div class="k"><span class="swatch" style="background:${r.color}"></span>${esc(r.name)}</div>
+        <div class="s">needs ${2 * k} ${word} of data to compare (has ${r.buckets.length}).</div></div>`;
+      const a = period(r.buckets.slice(0, k)), b = period(r.buckets.slice(-k));
+      const change = a.avg && b.avg ? Math.round(100 * (a.avg - b.avg) / a.avg) : null;
+      return `<div class="card"><div class="k"><span class="swatch" style="background:${r.color}"></span>${esc(r.name)}</div>
+        <div class="v">${change == null ? '—' : change >= 0 ? `${change}% faster` : `${-change}% slower`}</div>
+        <div class="s">time to done: first ${k} ${word} ${mins(a.avg)} → last ${k} ${word} ${mins(b.avg)}</div>
+        <div class="s">late: ${a.late == null ? '—' : `${Math.round(a.late * 100)}%`} → ${b.late == null ? '—' : `${Math.round(b.late * 100)}%`}</div></div>`;
+    }).join('')}</div>` : '<p class="note">no requests yet. trends show here once restaurants are using ServTek.</p>';
+    if (!withData.length) { $('charts').innerHTML = ''; $('trend-table').innerHTML = ''; return; }
+    const metrics = [
+      ['average time to done', 'minutes; lower is better', b => (b.avg_done_sec == null ? null : b.avg_done_sec / 60), v => `${ServTekReports.minutesUp(v * 60)} min`],
+      ['late requests', 'share not picked up within the overdue time; lower is better', b => (b.requests ? (100 * b.late) / b.requests : null), v => `${Math.round(v)}%`],
+      ['requests', 'how much ServTek is used', b => b.requests, v => `${Math.round(v)}`],
+    ];
+    const legend = withData.length > 1 ? `<div class="legend">${withData.map(r => `<span><span class="swatch" style="background:${r.color}"></span>${esc(r.name)}</span>`).join('')}</div>` : '';
+    $('charts').innerHTML = legend + metrics.map(([title, sub, get, fmt], mi) =>
+      `<div class="chart-card"><div class="chart-title">${esc(title)}</div><div class="chart-sub">${esc(sub)}</div><div class="chart" data-m="${mi}"></div></div>`).join('');
+    document.querySelectorAll('#charts .chart').forEach(el => {
+      const [, , get, fmt] = metrics[+el.dataset.m];
+      lineChart(el, withData.map(r => ({ name: r.name, color: r.color, points: r.buckets.map(b => ({ x: b.start, y: get(b), current: b.current })) })), fmt);
+    });
+    $('charts').insertAdjacentHTML('beforeend', `<p class="note">dashed: this ${unit === 'week' ? 'week' : 'night'} so far (still in progress).</p>`);
+    $('trend-table').innerHTML = withData.map(r => `<h3 class="sub">${esc(r.name)}</h3><div class="tablewrap"><table class="data"><thead><tr>
+      <th>${unit === 'week' ? 'week of' : 'night'}</th><th>requests</th><th>done</th><th>late</th><th>avg to done</th><th>p90</th><th>host dispatch</th></tr></thead><tbody>${
+      r.buckets.map(b => `<tr><td>${esc(b.start)}${b.current ? ' (so far)' : ''}</td><td>${b.requests}</td><td>${b.done}</td><td>${b.late}</td><td>${mins(b.avg_done_sec)}</td><td>${mins(b.p90_done_sec)}</td><td>${mins(b.avg_host_dispatch_sec)}</td></tr>`).join('')}</tbody></table></div>`).join('');
+  }
+
+  // Small SVG line chart: one y scale, 2px lines, 8px markers with a surface ring, end labels, crosshair + tooltip on hover.
+  function lineChart(el, series, fmt) {
+    const xs = [...new Set(series.flatMap(s => s.points.map(p => p.x)))].sort();
+    const W = Math.max(320, el.clientWidth || 640), H = 200, L = 46, R = 90, T = 12, B = 28;
+    const vals = series.flatMap(s => s.points.map(p => p.y)).filter(v => v != null);
+    const max = Math.max(1, ...vals) * 1.15;
+    const X = i => L + (xs.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (xs.length - 1));
+    const Y = v => T + (H - T - B) * (1 - v / max);
+    const ticks = [0, max / 2, max].map(v => Math.round(v * 10) / 10);
+    const label = x => { const d = new Date(`${x}T12:00:00Z`); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); };
+    const every = Math.ceil(xs.length / 6);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img">`;
+    svg += ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" class="grid"/><text x="${L - 8}" y="${Y(t) + 4}" class="axis" text-anchor="end">${esc(fmt(t))}</text>`).join('');
+    svg += xs.map((x, i) => (i % every === 0 || i === xs.length - 1) ? `<text x="${X(i)}" y="${H - 8}" class="axis" text-anchor="middle">${esc(label(x))}</text>` : '').join('');
+    const ends = [];
+    for (const s of series) {
+      const pts = s.points.filter(p => p.y != null).map(p => [X(xs.indexOf(p.x)), Y(p.y), p]);
+      if (!pts.length) continue;
+      const line = (ps, dash) => ps.length > 1 ? `<path d="${ps.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ' stroke-dasharray="5 5"' : ''}/>` : '';
+      // the in-progress week / night is joined with a dashed segment
+      const partial = pts.length > 1 && pts[pts.length - 1][2].current;
+      svg += line(partial ? pts.slice(0, -1) : pts, false) + (partial ? line(pts.slice(-2), true) : '');
+      svg += pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${s.color}" stroke="#18181b" stroke-width="2"/>`).join('');
+      const last = pts[pts.length - 1]; ends.push({ y: last[1], x: last[0], name: s.name, v: last[2].y });
+    }
+    // end labels, nudged apart so they never overlap
+    ends.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+    svg += ends.map(e => `<text x="${e.x + 8}" y="${e.y + 4}" class="endlabel">${esc(e.name)}</text>`).join('');
+    svg += `<line class="xhair hidden" y1="${T}" y2="${H - B}"/><rect class="hit" x="${L - 10}" y="0" width="${W - L - R + 20}" height="${H}" fill="transparent"/></svg>`;
+    el.innerHTML = svg + '<div class="tip hidden"></div>';
+    const sv = el.querySelector('svg'), hair = el.querySelector('.xhair'), tip = el.querySelector('.tip');
+    const move = ev => {
+      const r = sv.getBoundingClientRect(), px = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) * (W / r.width);
+      let i = 0, best = Infinity; xs.forEach((x, j) => { const d = Math.abs(X(j) - px); if (d < best) { best = d; i = j; } });
+      hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.classList.remove('hidden');
+      tip.innerHTML = `<b>${esc(label(xs[i]))}</b>` + series.map(s => { const p = s.points.find(q => q.x === xs[i]);
+        return `<div><span class="swatch" style="background:${s.color}"></span>${esc(s.name)}: ${p && p.y != null ? esc(fmt(p.y)) : '—'}${p && p.current ? ' (so far)' : ''}</div>`; }).join('');
+      tip.classList.remove('hidden');
+      const left = (X(i) / W) * r.width; tip.style.left = `${Math.min(r.width - 170, Math.max(0, left + 12))}px`;
+    };
+    el.querySelector('.hit').addEventListener('mousemove', move);
+    el.querySelector('.hit').addEventListener('touchstart', move, { passive: true });
+    el.querySelector('.hit').addEventListener('mouseleave', () => { hair.classList.add('hidden'); tip.classList.add('hidden'); });
+  }
+
+  // ---------- change log ----------
+  async function loadLog() {
+    try {
+      const rows = await call('st_owner_log_list');
+      $('log').innerHTML = rows.length ? `<div class="tablewrap"><table class="data"><thead><tr><th>when</th><th>who</th><th>restaurant</th><th>what</th></tr></thead><tbody>${rows.map(l => {
+        const d = l.detail || {}, extra = d.name ? ` · ${d.name}` : d.ssid ? ` · ${d.ssid}` : d.to ? ` · ${d.from} → ${d.to}` : '';
+        return `<tr><td>${esc(new Date(l.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(l.owner)}</td><td>${esc(l.restaurant || '—')}</td><td>${esc(l.action + extra)}${d.pin_changed ? ' · new pin' : ''}${d.active === false ? ' · login off' : ''}</td></tr>`;
+      }).join('')}</tbody></table></div>` : '<p class="note">nothing yet.</p>';
+    } catch (e) { flash(`couldn’t load: ${esc(e.message)}`); }
+  }
+
+  // ---------- start ----------
+  if (!ServTek.configured()) { showLogin(); $('login-error').textContent = 'ServTek isn’t connected to Supabase yet.'; return; }
+  if (!token()) { showLogin(); return; }
+  call('st_owner_me').then(showApp).catch(e => { if (e.network) { showLogin(); $('login-error').textContent = 'no connection'; } });
+})();

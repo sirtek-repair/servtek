@@ -428,17 +428,16 @@ test('runner logs a request they handle themselves: tracked, not sent to the hos
 
 // ---------- restaurants: one database, each restaurant sees only its own ----------
 test('restaurants: Milly’s and Ray’s never see or change each other’s staff, requests, reports, floor or wi-fi', async () => {
-  // the owner (first manager) adds Ray's first manager, with the SAME pin as a Milly's manager
-  const list = (await env.mgr.call('st_owner_create_restaurant', { p_code: 'rays', p_name: 'Ray’s', p_timezone: 'America/Chicago',
-    p_manager_name: 'Ray', p_manager_pin: '999999' })).body;
-  assert.ok(list.some(r => r.code === 'rays' && r.managers.includes('Ray')), 'owner sees Ray’s with its manager');
-  assert.equal((await env.mgr.call('st_owner_create_restaurant', { p_code: 'rays', p_name: '', p_timezone: '',
-    p_manager_name: 'Again', p_manager_pin: '1234' })).code, 'ST409', 'only the first manager is added this way');
+  // the owner adds Ray's first manager, with the SAME pin as a Milly's manager
+  const ow = env.owner;
+  const rlist = (await ow.call('st_owner_restaurant_save', { p_code: 'rays', p_name: 'Ray’s', p_timezone: 'America/Chicago', p_active: true })).body;
+  assert.ok(rlist.some(r => r.code === 'rays' && r.name === 'Ray’s' && r.timezone === 'America/Chicago'));
+  assert.equal((await ow.call('st_owner_staff_save', { p_code: 'rays', p_id: null, p_display_name: 'Ray', p_dashboards: ['manager'], p_pin: '999999', p_active: true })).status, 200);
   const ray = await env.login('999999', null, 'rays');
-  assert.equal(ray.user.restaurant.code, 'rays'); assert.equal(ray.user.display_name, 'Ray'); assert.equal(ray.user.owner, false);
+  assert.equal(ray.user.restaurant.code, 'rays'); assert.equal(ray.user.display_name, 'Ray'); assert.equal(ray.user.owner, undefined);
   assert.equal((await env.login('999999')).user.display_name, 'Manager One', 'same pin at Milly’s is still Milly’s manager');
-  assert.equal((await ray.call('st_owner_restaurants')).code, 'ST403', 'Ray’s manager isn’t the owner');
-  assert.equal((await ray.call('st_owner_create_restaurant', { p_code: 'x1', p_name: 'X', p_timezone: '', p_manager_name: 'a', p_manager_pin: '1234' })).code, 'ST403');
+  assert.equal((await ray.call('st_owner_restaurants')).code, 'ST401', 'a manager’s login is not an owner login');
+  assert.equal((await env.mgr.call('st_owner_restaurants')).code, 'ST401');
   await ray.call('st_switch', { p_role: 'manager', p_side: null });
 
   // Ray's own staff: a busser whose PIN 1111 is also Milly's busser1, and a bartender on Ray's one bar side
@@ -520,12 +519,81 @@ test('restaurants: Milly’s and Ray’s never see or change each other’s staf
   assert.equal((await env.rpc('st_restaurant_public', { p_code: 'nope' })).body.error, 'ST404');
 });
 
-test('setup: the first manager of a new restaurant comes from st_bootstrap_manager in the SQL editor, once', async () => {
+test('setup: a restaurant’s first manager can also come from st_bootstrap_manager in the SQL editor, once', async () => {
   await env.db.query(`insert into st_restaurants (code, name, floor) values ('third', 'Third', st_default_floor())`);
   assert.match((await env.db.query(`select st_bootstrap_manager('third', 'Tess', '6060') as m`)).rows[0].m, /Manager created/);
   await assert.rejects(env.db.query(`select st_bootstrap_manager('third', 'Again', '6061')`), /already has staff/);
-  const t = await env.login('6060', null, 'third');
-  assert.equal(t.user.owner, false, 'only the very first manager is the owner');
+  assert.equal((await env.login('6060', null, 'third')).user.display_name, 'Tess');
+});
+
+test('owner account: separate login, every restaurant, staff / floor / wi-fi anywhere, turning a restaurant off, change log', async () => {
+  const ow = env.owner;
+  // login
+  assert.equal((await env.rpc('st_owner_login', { p_name: 'Owner One', p_password: 'wrong-password-1' })).body.error, 'ST401');
+  assert.equal((await env.rpc('st_owner_setup', { p_name: 'x', p_password: 'yyyyyyyyyyyyyyyy' })).status, 401, 'owner setup is SQL-editor only');
+  await assert.rejects(env.db.query(`select st_owner_setup('Short', 'short')`), /12 characters/);
+  assert.equal((await ow.call('st_owner_me')).body.name, 'Owner One');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: 'owner-password-123', p_side: null })).code, 'ST401', 'no dashboards with the owner password');
+  // add a restaurant and its first manager
+  assert.equal((await ow.call('st_owner_restaurant_save', { p_code: 'Bad Code!', p_name: 'X', p_timezone: '', p_active: true })).code, 'ST400');
+  const list = (await ow.call('st_owner_restaurant_save', { p_code: 'fourth', p_name: 'Fourth', p_timezone: 'America/Denver', p_active: true })).body;
+  assert.ok(list.some(r => r.code === 'fourth' && r.timezone === 'America/Denver'));
+  assert.equal((await ow.call('st_owner_staff_save', { p_code: 'fourth', p_id: null, p_display_name: 'Fay', p_dashboards: ['manager'], p_pin: '4141', p_active: true })).status, 200);
+  const fay = await env.login('4141', null, 'fourth');
+  await fay.call('st_switch', { p_role: 'manager', p_side: null });
+  // floor and wi-fi from the owner
+  const f = (await ow.call('st_owner_floor', { p_code: 'fourth' })).body;
+  f.supplies = ['Straws'];
+  assert.deepEqual((await ow.call('st_owner_floor_save', { p_code: 'fourth', p_floor: f })).body.supplies, ['Straws']);
+  assert.deepEqual((await fay.call('st_floor')).body.supplies, ['Straws']);
+  await ow.call('st_owner_wifi_save', { p_code: 'fourth', p_ssid: 'FourthGuest', p_password: 'pw-4' });
+  assert.equal((await fay.call('st_wifi')).body.ssid, 'FourthGuest');
+  assert.equal((await ow.call('st_owner_staff_list', { p_code: 'nope' })).code, 'ST404');
+  // reports: the owner reads a night like the manager does
+  await drink(await env.login('1111'), 'left', 'Owner-visible drink');
+  const from = new Date(Date.now() - 3600e3).toISOString(), to = new Date(Date.now() + 3600e3).toISOString();
+  const rows = (await ow.call('st_owner_requests_between', { p_code: 'millys', p_from: from, p_to: to })).body;
+  assert.ok(rows.some(r => r.item_text === 'Owner-visible drink'));
+  // turning a restaurant off logs its staff out and stops new logins; on again works
+  await ow.call('st_owner_restaurant_save', { p_code: 'fourth', p_name: '', p_timezone: '', p_active: false });
+  assert.equal((await fay.call('st_queue')).code, 'ST401', 'logged out');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'fourth', p_pin: '4141', p_side: null })).body.error, 'ST403');
+  assert.equal((await env.rpc('st_restaurant_public', { p_code: 'fourth' })).body.error, 'ST403');
+  await ow.call('st_owner_restaurant_save', { p_code: 'fourth', p_name: 'Fourth Place', p_timezone: '', p_active: true });
+  assert.equal((await env.login('4141', null, 'fourth')).user.restaurant.name, 'Fourth Place');
+  // change log
+  const log = (await ow.call('st_owner_log_list')).body.map(l => `${l.action}:${l.restaurant || ''}`);
+  for (const x of ['added restaurant:Fourth Place', 'added person:Fourth Place', 'changed floor:Fourth Place', 'changed wi-fi:Fourth Place',
+    'turned off restaurant:Fourth Place', 'turned on restaurant:Fourth Place', 'renamed restaurant:Fourth Place']) assert.ok(log.includes(x), x);
+  // password change logs out the owner's other devices
+  const other = (await env.rpc('st_owner_login', { p_name: 'Owner One', p_password: 'owner-password-123' })).body.token;
+  assert.equal((await ow.call('st_owner_change_password', { p_old: 'nope', p_new: 'another-password-9' })).body.error, 'ST401');
+  assert.equal((await ow.call('st_owner_change_password', { p_old: 'owner-password-123', p_new: 'another-password-9' })).status, 200);
+  assert.equal((await env.rpc('st_owner_me', { p_token: other })).code, 'ST401');
+  await ow.call('st_owner_change_password', { p_old: 'another-password-9', p_new: 'owner-password-123' });
+});
+
+test('owner trends: weekly and nightly numbers per restaurant, in each restaurant’s own time zone', async () => {
+  const rid = (await env.db.query(`select id from st_restaurants where code = 'millys'`)).rows[0].id;
+  const by = (await env.db.query(`select id from st_staff where display_name = 'busser1'`)).rows[0].id;
+  // two nights 8 weeks apart, New York time: 3 requests done in 60/120/600 s (one late), then 2 done in 30/90 s
+  const ins = (at, secs, late) => env.db.query(`insert into st_requests (restaurant_id, created_at, completed_at, escalated_at, status, target_role, side, item_type, item_text, created_by)
+    values ($1, $2::timestamptz, $2::timestamptz + make_interval(secs => $3), case when $4 then $2::timestamptz + interval '3 minutes' end, 'done', 'bartender', 'left', 'drink', 'T', $5)`,
+    [rid, at, secs, late, by]);
+  const old = new Date(Date.now() - 56 * 864e5), now = new Date(Date.now() - 4 * 864e5);
+  const at = (d, h) => `${d.toISOString().slice(0, 10)}T${String(h).padStart(2, '0')}:00:00-05:00`;
+  await ins(at(old, 19), 60, false); await ins(at(old, 20), 120, false); await ins(at(old, 21), 600, true);
+  await ins(at(now, 19), 30, false); await ins(at(now, 20), 90, false);
+  const t = (await env.owner.call('st_owner_trends', { p_unit: 'night', p_count: 90 })).body;
+  const m = t.restaurants.find(r => r.code === 'millys');
+  const first = m.buckets.find(b => b.start === at(old, 19).slice(0, 10)), last = m.buckets.find(b => b.start === at(now, 19).slice(0, 10));
+  assert.deepEqual([first.requests, first.done, first.late, first.avg_done_sec, first.p90_done_sec], [3, 3, 1, 260, 600]);
+  assert.deepEqual([last.requests, last.late, last.avg_done_sec], [2, 0, 60]);
+  assert.equal(last.flows.bartender.n, 2);
+  const w = (await env.owner.call('st_owner_trends', { p_unit: 'week', p_count: 12 })).body;
+  assert.ok(w.restaurants.find(r => r.code === 'millys').buckets.length >= 2, 'weekly buckets');
+  assert.ok(!w.restaurants.some(r => r.code === 'demo'), 'demo left out');
+  assert.equal((await env.mgr.call('st_owner_trends', { p_unit: 'week', p_count: 12 })).code, 'ST401');
 });
 
 test('host → runner: the host asks for side plates, a runner takes it ("on my way") and brings it; nobody else sees it', async () => {

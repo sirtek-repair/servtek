@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/servtek-logo-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/servtek-logo-180.png">
+<title>ServTek · Owner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="manager mgr owner-page">
+
+<div class="login hidden" id="login-view">
+  <img class="logo-big" src="icons/servtek-logo-192.png" width="64" height="64" alt="">
+  <h1 class="brand">ServTek</h1>
+  <p class="by">by SiR Tek</p>
+  <p class="sub">owner</p>
+  <form id="login-form" autocomplete="off">
+    <input name="name" placeholder="name" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required>
+    <input name="password" type="password" placeholder="password" autocomplete="current-password" required>
+    <div class="error" id="login-error"></div>
+    <button class="btn-primary" type="submit">log in</button>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+<header class="topbar">
+  <span class="brand"><img class="logo" src="icons/servtek-logo-192.png" width="34" height="34" alt="">ServTek</span>
+  <h1 class="page-title">owner</h1>
+  <span class="who" id="who"></span>
+</header>
+<nav class="mgr-nav" id="tabs">
+  <button data-tab="restaurants" class="active">restaurants</button>
+  <button data-tab="trends">trends</button>
+  <button data-tab="log">change log</button>
+  <button data-tab="account">account</button>
+</nav>
+<main>
+  <section id="tab-restaurants">
+    <div id="rest-overview"></div>
+    <div id="rest-detail" class="hidden">
+      <button type="button" class="btn-small" id="back">← all restaurants</button>
+      <h2 class="sec" id="rd-title"></h2>
+      <p class="note" id="rd-link"></p>
+      <div class="admin-nav" id="rd-nav">
+        <button type="button" data-sub="staff" class="active">staff</button>
+        <button type="button" data-sub="floor">floor</button>
+        <button type="button" data-sub="wifi">wi-fi</button>
+        <button type="button" data-sub="night">night report</button>
+        <button type="button" data-sub="settings">name &amp; on / off</button>
+      </div>
+      <div id="rd-staff"></div>
+      <div id="rd-floor" class="floor-edit hidden"></div>
+      <div id="rd-wifi" class="hidden">
+        <p class="note">the wi-fi button on every screen at this restaurant shows guests a code to join this network.</p>
+        <form id="wifi-form" class="wifi-form" autocomplete="off">
+          <input name="ssid" placeholder="network name" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <input name="password" placeholder="password (blank if open)" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <button type="submit" class="btn-small">save wi-fi</button>
+        </form>
+      </div>
+      <div id="rd-night" class="hidden">
+        <div class="toolbar">
+          <label for="night" class="note">night</label>
+          <input type="date" id="night">
+          <button type="button" id="night-load">show</button>
+          <button type="button" id="night-csv">requests csv</button>
+        </div>
+        <div id="night-report"></div>
+      </div>
+      <div id="rd-settings" class="hidden">
+        <form id="rest-edit" class="staff-form" autocomplete="off">
+          <input name="name" placeholder="restaurant name" maxlength="60">
+          <label class="toggle active-t"><input type="checkbox" name="active"><span>servtek on</span></label>
+          <button type="submit">save</button>
+        </form>
+        <p class="note">turning a restaurant off logs everyone there out and stops new logins. nothing is deleted; turn it back on any time.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-trends" class="hidden">
+    <div class="toolbar">
+      <div class="seg" id="unit">
+        <button type="button" data-unit="week" class="on">by week</button>
+        <button type="button" data-unit="night">by night</button>
+      </div>
+    </div>
+    <div id="improve"></div>
+    <div id="charts"></div>
+    <details class="table-view"><summary>show as a table</summary><div id="trend-table"></div></details>
+  </section>
+
+  <section id="tab-log" class="hidden">
+    <p class="note">every change made from this owner screen, newest first.</p>
+    <div id="log"></div>
+  </section>
+
+  <section id="tab-account" class="hidden">
+    <h2 class="sec">my account</h2>
+    <p class="note">logged in as <b id="me-name"></b>. owner logins last 12 hours.</p>
+    <form id="pw-form" class="staff-form" autocomplete="off">
+      <input name="old" type="password" placeholder="current password" autocomplete="current-password" required>
+      <input name="new1" type="password" placeholder="new password (12+ characters)" autocomplete="new-password" required>
+      <input name="new2" type="password" placeholder="new password again" autocomplete="new-password" required>
+      <button type="submit">change password</button>
+    </form>
+    <div class="small-row"><button type="button" class="btn-small danger" id="logout">log out</button></div>
+  </section>
+</main>
+</div>
+<div class="flash hidden" id="flash"></div>
+<script src="supabase-config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/compose.js"></script>
+<script src="js/reports.js"></script>
+<script src="js/manager-floor.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

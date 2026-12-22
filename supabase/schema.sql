@@ -11,6 +11,8 @@
 --
 -- Restaurants: one database serves several restaurants. Every person and request belongs to one
 -- restaurant, and every function only reads and changes the logged-in person's restaurant.
+-- The owner account (SiR Tek) is separate from every restaurant: it logs in on admin.html with a name and
+-- password, has no dashboards, and manages restaurants, their staff, floor, wi-fi and reports.
 -- =====================================================================
 
 create schema if not exists extensions;
@@ -47,6 +49,7 @@ insert into st_restaurants (code, name, floor) values ('rays', 'Ray''s', st_defa
 insert into st_restaurants (code, name, floor, is_demo)
   select 'demo', 'ServTek Demo', floor, true from st_restaurants where code = 'millys'
   on conflict (code) do nothing;
+alter table st_restaurants add column if not exists active boolean not null default true; -- off: nobody there can log in
 -- guest wi-fi used to be one setting for the whole database: it belongs to Milly's
 update st_restaurants set wifi = (select value from st_settings where key = 'guest_wifi')
   where code = 'millys' and wifi = '{}' and exists (select 1 from st_settings where key = 'guest_wifi');
@@ -81,12 +84,9 @@ alter table st_staff alter column restaurant_id set not null;
 drop index if exists st_staff_pin_key;
 create unique index if not exists st_staff_pin_key_r on st_staff (restaurant_id, pin_key) where active;
 create index if not exists st_staff_restaurant on st_staff (restaurant_id);
--- The owner (you) also sees every restaurant in Admin → restaurants and can add restaurants.
+-- (Owner powers moved to the separate owner account in st_owners; this old flag is no longer used.)
 alter table st_staff add column if not exists is_owner boolean not null default false;
-update st_staff set is_owner = true
-  where not exists (select 1 from st_staff where is_owner)
-    and id = (select min(id) from st_staff where not is_demo and active and 'manager' = any (dashboards)
-                and restaurant_id = (select id from st_restaurants where code = 'millys'));
+update st_staff set is_owner = false where is_owner;
 
 create table if not exists st_sessions (
   token      text primary key,
@@ -171,6 +171,34 @@ create table if not exists st_visit_checks (
   recorded_at timestamptz not null default now()
 );
 
+-- The owner account(s): not staff of any restaurant, no dashboards. Created in the SQL editor with st_owner_setup.
+create table if not exists st_owners (
+  id         bigint generated always as identity primary key,
+  name       text not null,
+  pass_hash  text not null,
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists st_owners_name on st_owners (lower(name));
+create table if not exists st_owner_sessions (
+  token      text primary key,
+  owner_id   bigint not null references st_owners(id),
+  created_at timestamptz not null default now(),
+  last_seen  timestamptz not null default now(),
+  expires_at timestamptz not null,
+  ended_at   timestamptz
+);
+-- What the owner changed, and when.
+create table if not exists st_owner_log (
+  id            bigint generated always as identity primary key,
+  at            timestamptz not null default now(),
+  owner_id      bigint not null references st_owners(id),
+  restaurant_id bigint references st_restaurants(id),
+  action        text not null,
+  detail        jsonb not null default '{}'
+);
+create index if not exists st_owner_log_at on st_owner_log (at);
+
 -- Old manager-entered Toast drink counts (reconciliation removed; table kept so no data is deleted).
 create table if not exists st_toast_counts (
   night       date not null,
@@ -184,6 +212,9 @@ create table if not exists st_toast_counts (
 
 alter table st_settings       enable row level security;
 alter table st_restaurants    enable row level security;
+alter table st_owners         enable row level security;
+alter table st_owner_sessions enable row level security;
+alter table st_owner_log      enable row level security;
 alter table st_staff          enable row level security;
 alter table st_sessions       enable row level security;
 alter table st_login_failures enable row level security;
@@ -207,8 +238,8 @@ language plpgsql security definer set search_path = public, extensions as $$
 declare r record;
 begin
   select s.id as staff_id, s.display_name, ss.role, ss.side, s.is_demo as demo, s.restaurant_id as rid, s.is_owner as owner into r
-  from st_sessions ss join st_staff s on s.id = ss.staff_id
-  where ss.token = p_token and ss.ended_at is null and ss.expires_at > now() and s.active;
+  from st_sessions ss join st_staff s on s.id = ss.staff_id join st_restaurants rr on rr.id = s.restaurant_id
+  where ss.token = p_token and ss.ended_at is null and ss.expires_at > now() and s.active and rr.active;
   if not found then perform st_err('ST401', 'Not logged in'); end if;
   if p_roles is not null and not (coalesce(r.role, '') = any (p_roles)) then perform st_err('ST403', 'Not allowed for your role'); end if;
   return query select r.staff_id, r.display_name, r.role, r.side, r.demo, r.rid, r.owner;
@@ -277,7 +308,7 @@ create or replace function st_user_json(p_staff bigint, p_role text, p_side text
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', s.id, 'display_name', s.display_name,
     'role', p_role, 'side', p_side, 'dashboards', to_jsonb(st_allowed_dashboards(s.dashboards)), 'demo', s.is_demo,
-    'owner', s.is_owner, 'restaurant', jsonb_build_object('code', r.code, 'name', r.name))
+    'restaurant', jsonb_build_object('code', r.code, 'name', r.name))
   from st_staff s join st_restaurants r on r.id = s.restaurant_id where s.id = p_staff;
 $$;
 
@@ -309,6 +340,9 @@ begin
   if rid is null then
     insert into st_login_failures (username) values (ck);
     return jsonb_build_object('error', 'ST404', 'message', 'Unknown restaurant code');
+  end if;
+  if not (select active from st_restaurants where id = rid) then
+    return jsonb_build_object('error', 'ST403', 'message', 'ServTek is turned off for this restaurant');
   end if;
   select * into s from st_staff where restaurant_id = rid and pin_key = k and active;
   if not found and pin ~ '^\d{4,8}$' then
@@ -587,11 +621,9 @@ end $$;
 
 -- ---------- manager ----------
 -- All requests created in a UTC time range (the app picks the range for a night).
-create or replace function st_requests_between(p_token text, p_from timestamptz, p_to timestamptz) returns jsonb
+create or replace function st_requests_core(p_rid bigint, p_from timestamptz, p_to timestamptz) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a record;
 begin
-  select * into a from st_auth(p_token, array['manager']);
   if p_to - p_from > interval '4 days' then perform st_err('ST400', 'Range too large'); end if;
   return (select coalesce(jsonb_agg(st_request_json(r) || jsonb_build_object(
       'created_by_role', case r.target_role when 'bartender' then 'busser' when 'host' then 'runner' when 'runner' then 'runner' when 'run' then 'host' else 'bartender' end,
@@ -600,7 +632,14 @@ begin
       'cancelled_by_name', (select display_name from st_staff where id = r.cancelled_by),
       'visit_check', (select answer from st_visit_checks v where v.request_id = r.id))
     order by r.created_at, r.id), '[]')
-    from st_requests r where r.created_at >= p_from and r.created_at < p_to and r.restaurant_id = a.rid);
+    from st_requests r where r.created_at >= p_from and r.created_at < p_to and r.restaurant_id = p_rid);
+end $$;
+create or replace function st_requests_between(p_token text, p_from timestamptz, p_to timestamptz) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  return st_requests_core(a.rid, p_from, p_to);
 end $$;
 
 -- Toast reconciliation was removed; the old st_toast_counts table is left as is (unused).
@@ -608,15 +647,19 @@ drop function if exists st_set_toast_count(text,date,text,text,int);
 drop function if exists st_toast_counts(text,date);
 
 -- ---------- staff management (manager) ----------
+create or replace function st_staff_list_core(p_rid bigint) returns jsonb
+language sql stable security definer set search_path = public as $$
+  -- only this restaurant's staff (the demo restaurant has only the demo account)
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'display_name', display_name,
+            'role', role, 'dashboards', to_jsonb(dashboards), 'active', active)
+            order by active desc, ('manager' = any (dashboards)) desc, lower(display_name)), '[]') from st_staff where restaurant_id = p_rid;
+$$;
 create or replace function st_staff_list(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record;
 begin
   select * into a from st_auth(p_token, array['manager']);
-  -- only this restaurant's staff (the demo restaurant has only the demo account)
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'display_name', display_name,
-            'role', role, 'dashboards', to_jsonb(dashboards), 'active', active)
-            order by active desc, ('manager' = any (dashboards)) desc, lower(display_name)), '[]') from st_staff where restaurant_id = a.rid);
+  return st_staff_list_core(a.rid);
 end $$;
 
 -- PIN rules: 4–8 digits for everyone; unique per person within the restaurant.
@@ -634,31 +677,30 @@ end $$;
 drop function if exists st_staff_save(text,bigint,text,text,text[],text,boolean);
 drop function if exists st_staff_save(text,bigint,text,text,text,text,boolean);
 -- Add a person (p_id null) or update one. p_dashboards = the dashboards they may open. p_pin null = keep the current PIN.
-create or replace function st_staff_save(p_token text, p_id bigint, p_display_name text,
-  p_dashboards text[], p_pin text, p_active boolean) returns jsonb
+-- p_actor = the manager making the change (they can't turn off themselves); null for the owner.
+create or replace function st_staff_save_core(p_rid bigint, p_actor bigint, p_id bigint, p_display_name text,
+  p_dashboards text[], p_pin text, p_active boolean) returns void
 language plpgsql security definer set search_path = public, extensions as $$
-declare a record; nm text := left(trim(coalesce(p_display_name, '')), 40); d text[]; old st_staff; pin text := nullif(trim(coalesce(p_pin, '')), '');
+declare nm text := left(trim(coalesce(p_display_name, '')), 40); d text[]; old st_staff; pin text := nullif(trim(coalesce(p_pin, '')), '');
 begin
-  select * into a from st_auth(p_token, array['manager']);
-  if a.demo then perform st_err('ST403', 'The demo account can’t change staff'); end if;
   d := array(select x from unnest(array['manager','bartender','host','runner','busser']) x where x = any (coalesce(p_dashboards, '{}')));
   if nm = '' then perform st_err('ST400', 'Enter a name'); end if;
   if cardinality(d) = 0 then perform st_err('ST400', 'Turn on at least one dashboard'); end if;
   if cardinality(d) <> cardinality(array(select distinct x from unnest(coalesce(p_dashboards, '{}')) x)) then
     perform st_err('ST400', 'Unknown dashboard');
   end if;
-  if p_id = a.staff_id and (not coalesce(p_active, true) or not ('manager' = any (d))) then
+  if p_id = p_actor and (not coalesce(p_active, true) or not ('manager' = any (d))) then
     perform st_err('ST400', 'You can’t turn off your own login or your own manager access');
   end if;
   if p_id is null then
     if pin is null then perform st_err('ST400', 'A new person needs a PIN'); end if;
-    perform st_check_pin(pin, 'manager' = any (d), null, a.rid);
+    perform st_check_pin(pin, 'manager' = any (d), null, p_rid);
     insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, active, restaurant_id)
-      values (nm, d[1], d, crypt(pin, gen_salt('bf')), st_pin_key(pin), coalesce(p_active, true), a.rid);
+      values (nm, d[1], d, crypt(pin, gen_salt('bf')), st_pin_key(pin), coalesce(p_active, true), p_rid);
   else
-    select * into old from st_staff where id = p_id and restaurant_id = a.rid and not is_demo;
+    select * into old from st_staff where id = p_id and restaurant_id = p_rid and not is_demo;
     if not found then perform st_err('ST404', 'No such person'); end if;
-    if pin is not null then perform st_check_pin(pin, 'manager' = any (d), p_id, a.rid); end if;
+    if pin is not null then perform st_check_pin(pin, 'manager' = any (d), p_id, p_rid); end if;
     if coalesce(p_active, true) and not old.active and pin is null then
       perform st_check_pin_free(p_id); -- turning a login back on: their PIN must still be unique
     end if;
@@ -674,7 +716,16 @@ begin
       where staff_id = p_id and ended_at is null and not (coalesce(role, '') = any (st_allowed_dashboards(d)));
     end if;
   end if;
-  return st_staff_list(p_token);
+end $$;
+create or replace function st_staff_save(p_token text, p_id bigint, p_display_name text,
+  p_dashboards text[], p_pin text, p_active boolean) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  if a.demo then perform st_err('ST403', 'The demo account can’t change staff'); end if;
+  perform st_staff_save_core(a.rid, a.staff_id, p_id, p_display_name, p_dashboards, p_pin, p_active);
+  return st_staff_list_core(a.rid);
 end $$;
 
 create or replace function st_check_pin_free(p_id bigint) returns void
@@ -707,7 +758,7 @@ end $$;
 
 -- First manager of a restaurant that has no staff yet. Run in the SQL editor, e.g.
 --   select st_bootstrap_manager('rays', 'Your Name', '1234');   (PIN: 4–8 digits)
--- The very first manager in the database also becomes the owner. (Owners can also add restaurants in Admin.)
+-- (Easier: the owner adds a restaurant's first manager on admin.html.)
 drop function if exists st_bootstrap_manager(text,text);
 drop function if exists st_bootstrap_manager(text,text,text);
 create or replace function st_bootstrap_manager(p_restaurant text, p_display_name text, p_pin text) returns text
@@ -721,9 +772,8 @@ begin
   end if;
   if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PINs must be 4–8 digits'); end if;
   if coalesce(trim(p_display_name), '') = '' then perform st_err('ST400', 'Enter a name'); end if;
-  insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id, is_owner)
-    values (left(trim(p_display_name), 40), 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), rid,
-            not exists (select 1 from st_staff where is_owner));
+  insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
+    values (left(trim(p_display_name), 40), 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), rid);
   return 'Manager created. Log in to ServTek with the restaurant code and your PIN.';
 end $$;
 
@@ -737,39 +787,46 @@ begin
   return coalesce((select wifi from st_restaurants where id = a.rid), '{}');
 end $$;
 
-create or replace function st_wifi_save(p_token text, p_ssid text, p_password text, p_security text) returns jsonb
+create or replace function st_wifi_save_core(p_rid bigint, p_ssid text, p_password text, p_security text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a record; ssid text := trim(coalesce(p_ssid, '')); pw text := coalesce(p_password, '');
+declare ssid text := trim(coalesce(p_ssid, '')); pw text := coalesce(p_password, '');
   sec text := case when coalesce(p_password, '') = '' then 'nopass' else coalesce(nullif(p_security, ''), 'WPA') end;
 begin
-  select * into a from st_auth(p_token, array['manager']);
-  if a.demo then perform st_err('ST403', 'The demo account can’t change the wi-fi'); end if;
-  if ssid = '' then update st_restaurants set wifi = '{}' where id = a.rid; return '{}'; end if;
+  if ssid = '' then update st_restaurants set wifi = '{}' where id = p_rid; return '{}'; end if;
   if length(ssid) > 32 then perform st_err('ST400', 'Wi-Fi names are at most 32 characters'); end if;
   if length(pw) > 63 then perform st_err('ST400', 'Wi-Fi passwords are at most 63 characters'); end if;
   if sec not in ('WPA', 'WEP', 'nopass') then perform st_err('ST400', 'Unknown wi-fi security'); end if;
-  update st_restaurants set wifi = jsonb_build_object('ssid', ssid, 'password', pw, 'security', sec) where id = a.rid;
-  return st_wifi(p_token);
+  update st_restaurants set wifi = jsonb_build_object('ssid', ssid, 'password', pw, 'security', sec) where id = p_rid;
+  return (select wifi from st_restaurants where id = p_rid);
+end $$;
+create or replace function st_wifi_save(p_token text, p_ssid text, p_password text, p_security text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  if a.demo then perform st_err('ST403', 'The demo account can’t change the wi-fi'); end if;
+  return st_wifi_save_core(a.rid, p_ssid, p_password, p_security);
 end $$;
 
 -- ---------- floor setup (per restaurant; managers edit it in Admin → floor) ----------
 -- Everything the screens need about the floor: bar sides, sections with their tables / seats, supplies,
 -- time zone, report hour blocks and when a night starts. Read by every logged-in screen.
+create or replace function st_floor_core(p_rid bigint) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select floor || jsonb_build_object('restaurant', jsonb_build_object('code', code, 'name', name)) from st_restaurants where id = p_rid;
+$$;
 create or replace function st_floor(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record;
 begin
   select * into a from st_auth(p_token);
-  return (select floor || jsonb_build_object('restaurant', jsonb_build_object('code', code, 'name', name))
-          from st_restaurants where id = a.rid);
+  return st_floor_core(a.rid);
 end $$;
 
-create or replace function st_floor_save(p_token text, p_floor jsonb) returns jsonb
+create or replace function st_floor_save_core(p_rid bigint, p_floor jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare a record; sd record; sec jsonb; ids text[] := '{}'; x jsonb; tz text; nr int; f jsonb;
+declare sd record; sec jsonb; ids text[] := '{}'; x jsonb; tz text; nr int; f jsonb;
 begin
-  select * into a from st_auth(p_token, array['manager']);
-  if a.demo then perform st_err('ST403', 'The demo account can’t change the floor'); end if;
   if jsonb_typeof(p_floor) <> 'object' then perform st_err('ST400', 'Floor must be an object'); end if;
   -- bar sides
   if jsonb_typeof(p_floor->'sides') <> 'object' or (select count(*) from jsonb_object_keys(p_floor->'sides')) = 0 then
@@ -831,29 +888,130 @@ begin
   f := jsonb_build_object('sides', p_floor->'sides', 'sections', p_floor->'sections',
     'supplies', coalesce(p_floor->'supplies', '[]'), 'timezone', tz, 'night_rollover_hour', nr,
     'hour_blocks', coalesce(p_floor->'hour_blocks', '[]'));
-  update st_restaurants set floor = f where id = a.rid;
-  return st_floor(p_token);
+  update st_restaurants set floor = f where id = p_rid;
 exception when invalid_text_representation then
-  perform st_err('ST400', 'The night start must be a number'); return null;
+  perform st_err('ST400', 'The night start must be a number');
+end $$;
+create or replace function st_floor_save(p_token text, p_floor jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  if a.demo then perform st_err('ST403', 'The demo account can’t change the floor'); end if;
+  perform st_floor_save_core(a.rid, p_floor);
+  return st_floor_core(a.rid);
 end $$;
 
 -- Before login: the restaurant's name and bar sides for a device linking to it (nothing private).
 create or replace function st_restaurant_public(p_code text) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce((select jsonb_build_object('code', code, 'name', name, 'sides', floor->'sides')
+  select coalesce((select case when active then jsonb_build_object('code', code, 'name', name, 'sides', floor->'sides')
+                   else jsonb_build_object('error', 'ST403', 'message', 'ServTek is turned off for this restaurant') end
                    from st_restaurants where code = lower(trim(coalesce(p_code, '')))),
                   jsonb_build_object('error', 'ST404', 'message', 'Unknown restaurant code'));
 $$;
 
--- ---------- owner (sees every restaurant, adds restaurants) ----------
+-- ---------- owner account (admin.html): every restaurant, no dashboards ----------
+drop function if exists st_owner_create_restaurant(text,text,text,text,text,text);
+drop function if exists st_owner_restaurants(text);
+
+-- Create the owner, or reset an owner's password (also logs out their devices). SQL editor only:
+--   select st_owner_setup('Your Name', 'a long password, 12+ characters');
+create or replace function st_owner_setup(p_name text, p_password text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare nm text := left(trim(coalesce(p_name, '')), 40); oid bigint;
+begin
+  if nm = '' then perform st_err('ST400', 'Enter a name'); end if;
+  if length(coalesce(p_password, '')) < 12 then perform st_err('ST400', 'The password must be at least 12 characters'); end if;
+  select id into oid from st_owners where lower(name) = lower(nm);
+  if oid is null then
+    insert into st_owners (name, pass_hash) values (nm, crypt(p_password, gen_salt('bf', 10)));
+    return 'Owner created. Log in on admin.html with this name and password.';
+  end if;
+  update st_owners set pass_hash = crypt(p_password, gen_salt('bf', 10)), active = true where id = oid;
+  update st_owner_sessions set ended_at = now() where owner_id = oid and ended_at is null;
+  return 'Password reset. Log in on admin.html with the new password.';
+end $$;
+
+-- Returns the owner id of a session, or raises ST401.
+create or replace function st_owner_auth(p_token text) returns bigint
+language plpgsql security definer set search_path = public as $$
+declare oid bigint;
+begin
+  select o.id into oid from st_owner_sessions os join st_owners o on o.id = os.owner_id
+  where os.token = p_token and os.ended_at is null and os.expires_at > now() and o.active;
+  if oid is null then perform st_err('ST401', 'Not logged in'); end if;
+  update st_owner_sessions set last_seen = now() where token = p_token;
+  return oid;
+end $$;
+
+-- A restaurant by code (the owner can open any, including turned-off ones), or ST404.
+create or replace function st_rid(p_code text) returns bigint
+language plpgsql stable security definer set search_path = public as $$
+declare rid bigint;
+begin
+  select id into rid from st_restaurants where code = lower(trim(coalesce(p_code, '')));
+  if rid is null then perform st_err('ST404', 'No restaurant with that code'); end if;
+  return rid;
+end $$;
+
+create or replace function st_owner_note(p_owner bigint, p_rid bigint, p_action text, p_detail jsonb default '{}') returns void
+language sql security definer set search_path = public as $$
+  insert into st_owner_log (owner_id, restaurant_id, action, detail) values (p_owner, p_rid, p_action, coalesce(p_detail, '{}'));
+$$;
+
+-- Name + password. 10 wrong tries in 15 minutes pause owner logins from that network. Sessions last 12 hours.
+create or replace function st_owner_login(p_name text, p_password text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare o st_owners; ck text := 'owner:' || st_client_key(); tok text;
+begin
+  if (select count(*) from st_login_failures where username = ck and failed_at > now() - interval '15 minutes') >= 10 then
+    perform st_err('ST429', 'Too many wrong tries. Wait 15 minutes.');
+  end if;
+  select * into o from st_owners where lower(name) = lower(trim(coalesce(p_name, ''))) and active;
+  if o.id is null or o.pass_hash <> crypt(coalesce(p_password, ''), o.pass_hash) then
+    insert into st_login_failures (username) values (ck);
+    return jsonb_build_object('error', 'ST401', 'message', 'Wrong name or password');
+  end if;
+  tok := encode(gen_random_bytes(32), 'hex');
+  insert into st_owner_sessions (token, owner_id, expires_at) values (tok, o.id, now() + interval '12 hours');
+  perform st_owner_note(o.id, null, 'logged in');
+  return jsonb_build_object('token', tok, 'owner', jsonb_build_object('name', o.name));
+end $$;
+
+create or replace function st_owner_logout(p_token text) returns void
+language sql security definer set search_path = public as $$
+  update st_owner_sessions set ended_at = now() where token = p_token and ended_at is null;
+$$;
+
+create or replace function st_owner_me(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return (select jsonb_build_object('name', name) from st_owners where id = oid);
+end $$;
+
+create or replace function st_owner_change_password(p_token text, p_old text, p_new text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare oid bigint := st_owner_auth(p_token); h text;
+begin
+  select pass_hash into h from st_owners where id = oid;
+  if h <> crypt(coalesce(p_old, ''), h) then return jsonb_build_object('error', 'ST401', 'message', 'Current password is wrong'); end if;
+  if length(coalesce(p_new, '')) < 12 then perform st_err('ST400', 'The new password must be at least 12 characters'); end if;
+  update st_owners set pass_hash = crypt(p_new, gen_salt('bf', 10)) where id = oid;
+  update st_owner_sessions set ended_at = now() where owner_id = oid and ended_at is null and token <> p_token;
+  perform st_owner_note(oid, null, 'changed password');
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Every restaurant at a glance.
 create or replace function st_owner_restaurants(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a record;
+declare oid bigint := st_owner_auth(p_token);
 begin
-  select * into a from st_auth(p_token, array['manager']);
-  if not a.owner then perform st_err('ST403', 'Only the owner sees every restaurant'); end if;
   return (select coalesce(jsonb_agg(jsonb_build_object(
-      'code', r.code, 'name', r.name, 'demo', r.is_demo, 'created_at', r.created_at,
+      'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
+      'timezone', r.floor->>'timezone',
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
       'managers', (select coalesce(jsonb_agg(s.display_name order by s.display_name), '[]') from st_staff s
                    where s.restaurant_id = r.id and s.active and not s.is_demo and 'manager' = any (s.dashboards)),
@@ -861,43 +1019,157 @@ begin
                       and q.status <> 'cancelled'),
       'avg_done_sec_7d', (select round(avg(extract(epoch from q.completed_at - q.created_at))) from st_requests q
                           where q.restaurant_id = r.id and q.created_at > now() - interval '7 days' and q.completed_at is not null),
+      'late_7d', (select count(*) from st_requests q where q.restaurant_id = r.id and q.created_at > now() - interval '7 days'
+                  and q.escalated_at is not null),
       'last_request_at', (select max(q.created_at) from st_requests q where q.restaurant_id = r.id),
       'on_now', (select count(distinct ss.staff_id) from st_sessions ss join st_staff s on s.id = ss.staff_id
                  where s.restaurant_id = r.id and ss.ended_at is null and ss.expires_at > now() and ss.last_seen > now() - interval '2 minutes'))
-    order by r.is_demo, r.created_at), '[]') from st_restaurants r);
+    order by r.is_demo, r.active desc, r.id), '[]') from st_restaurants r);
 end $$;
 
--- Add a restaurant (or the first manager of one that has no staff yet, e.g. Ray's).
-create or replace function st_owner_create_restaurant(p_token text, p_code text, p_name text, p_timezone text,
-  p_manager_name text, p_manager_pin text) returns jsonb
-language plpgsql security definer set search_path = public, extensions as $$
-declare a record; code_ text := lower(trim(coalesce(p_code, ''))); nm text := left(trim(coalesce(p_name, '')), 60);
-  rid bigint; tz text := coalesce(nullif(trim(p_timezone), ''), 'America/New_York');
-  mgr text := left(trim(coalesce(p_manager_name, '')), 40); pin text := trim(coalesce(p_manager_pin, ''));
+-- Add a restaurant (new code) or change one: rename, turn off / on. A new restaurant starts with the default floor.
+create or replace function st_owner_restaurant_save(p_token text, p_code text, p_name text, p_timezone text, p_active boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); code_ text := lower(trim(coalesce(p_code, ''))); nm text := left(trim(coalesce(p_name, '')), 60);
+  tz text := nullif(trim(coalesce(p_timezone, '')), ''); r st_restaurants;
 begin
-  select * into a from st_auth(p_token, array['manager']);
-  if not a.owner then perform st_err('ST403', 'Only the owner adds restaurants'); end if;
-  if code_ !~ '^[a-z0-9-]{2,30}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
-  if mgr = '' then perform st_err('ST400', 'Enter the first manager’s name'); end if;
-  if not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
-  select id into rid from st_restaurants where code = code_;
-  if rid is null then
+  if tz is not null and not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
+  select * into r from st_restaurants where code = code_;
+  if r.id is null then
+    if code_ !~ '^[a-z0-9-]{2,30}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
     if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
-    insert into st_restaurants (code, name, floor) values (code_, nm, st_default_floor() || jsonb_build_object('timezone', tz))
-      returning id into rid;
-  elsif exists (select 1 from st_staff where restaurant_id = rid and not is_demo) then
-    perform st_err('ST409', 'That restaurant already has staff. Its manager adds people in Admin → staff.');
-  elsif (select is_demo from st_restaurants where id = rid) then
-    perform st_err('ST400', 'That code is the demo');
+    insert into st_restaurants (code, name, floor, active)
+      values (code_, nm, st_default_floor() || jsonb_build_object('timezone', coalesce(tz, 'America/New_York')), coalesce(p_active, true))
+      returning * into r;
+    perform st_owner_note(oid, r.id, 'added restaurant', jsonb_build_object('name', nm));
   else
-    -- an empty restaurant (e.g. Ray's): set its name and time zone now
-    update st_restaurants set name = coalesce(nullif(nm, ''), name),
-      floor = floor || jsonb_build_object('timezone', tz) where id = rid;
+    update st_restaurants set name = coalesce(nullif(nm, ''), name), active = coalesce(p_active, active),
+      floor = case when tz is null then floor else floor || jsonb_build_object('timezone', tz) end
+    where id = r.id;
+    if r.active and not coalesce(p_active, true) then
+      update st_sessions set ended_at = now() where ended_at is null and staff_id in (select id from st_staff where restaurant_id = r.id);
+      perform st_owner_note(oid, r.id, 'turned off restaurant');
+    elsif not r.active and coalesce(p_active, true) then
+      perform st_owner_note(oid, r.id, 'turned on restaurant');
+    end if;
+    if nm <> '' and nm <> r.name then perform st_owner_note(oid, r.id, 'renamed restaurant', jsonb_build_object('from', r.name, 'to', nm)); end if;
   end if;
-  perform st_check_pin(pin, true, null, rid);
-  insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
-    values (mgr, 'manager', array['manager'], crypt(pin, gen_salt('bf')), st_pin_key(pin), rid);
   return st_owner_restaurants(p_token);
+end $$;
+
+create or replace function st_owner_staff_list(p_token text, p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return st_staff_list_core(st_rid(p_code));
+end $$;
+
+create or replace function st_owner_staff_save(p_token text, p_code text, p_id bigint, p_display_name text,
+  p_dashboards text[], p_pin text, p_active boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code);
+begin
+  perform st_staff_save_core(rid, null, p_id, p_display_name, p_dashboards, p_pin, p_active);
+  perform st_owner_note(oid, rid, case when p_id is null then 'added person' else 'changed person' end,
+    jsonb_build_object('name', left(trim(coalesce(p_display_name, '')), 40), 'dashboards', to_jsonb(p_dashboards),
+      'active', coalesce(p_active, true), 'pin_changed', nullif(trim(coalesce(p_pin, '')), '') is not null));
+  return st_staff_list_core(rid);
+end $$;
+
+create or replace function st_owner_floor(p_token text, p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return st_floor_core(st_rid(p_code));
+end $$;
+
+create or replace function st_owner_floor_save(p_token text, p_code text, p_floor jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code);
+begin
+  perform st_floor_save_core(rid, p_floor);
+  perform st_owner_note(oid, rid, 'changed floor');
+  return st_floor_core(rid);
+end $$;
+
+create or replace function st_owner_wifi(p_token text, p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return (select wifi from st_restaurants where id = st_rid(p_code));
+end $$;
+
+create or replace function st_owner_wifi_save(p_token text, p_code text, p_ssid text, p_password text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code); w jsonb;
+begin
+  w := st_wifi_save_core(rid, p_ssid, p_password, 'WPA');
+  perform st_owner_note(oid, rid, 'changed wi-fi', jsonb_build_object('ssid', w->>'ssid'));
+  return w;
+end $$;
+
+-- One restaurant's requests for a night report (same rows a manager's report uses).
+create or replace function st_owner_requests_between(p_token text, p_code text, p_from timestamptz, p_to timestamptz) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return st_requests_core(st_rid(p_code), p_from, p_to);
+end $$;
+
+-- How each restaurant is doing over time: one row per week (p_unit 'week', last p_count weeks) or per night
+-- ('night', last p_count nights). Nights use each restaurant's own time zone and night end. Undone requests left out.
+create or replace function st_owner_trends(p_token text, p_unit text, p_count int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); n int := least(greatest(coalesce(p_count, 12), 1), 104);
+  unit text := case when p_unit = 'night' then 'night' else 'week' end;
+begin
+  return (
+    with req as (
+      select r.id as rid, q.*, extract(epoch from q.completed_at - q.created_at) as done_sec,
+        case when q.target_role = 'host' then extract(epoch from q.dispatched_at - q.created_at) end as host_sec,
+        ((q.created_at at time zone coalesce(r.floor->>'timezone', 'America/New_York'))
+          - make_interval(hours => coalesce((r.floor->>'night_rollover_hour')::int, 5)))::date as night
+      from st_restaurants r join st_requests q on q.restaurant_id = r.id
+      where not r.is_demo and q.status <> 'cancelled'
+        and q.created_at > now() - case when unit = 'week' then make_interval(days => n * 7 + 7) else make_interval(days => n + 2) end
+    ), b as (
+      select case when unit = 'week' then date_trunc('week', night)::date else night end as bucket, req.*
+      from req
+    ), agg as (
+      select rid, bucket, count(*) as requests, count(completed_at) as done, count(escalated_at) as late,
+        round(avg(done_sec)) as avg_done_sec,
+        round(percentile_disc(0.9) within group (order by done_sec)) as p90_done_sec,
+        round(avg(host_sec)) as avg_host_dispatch_sec,
+        (select jsonb_object_agg(f.target_role, jsonb_build_object('n', f.n, 'avg_done_sec', f.a)) from (
+           select b2.target_role, count(*) as n, round(avg(b2.done_sec)) as a from b b2
+           where b2.rid = b.rid and b2.bucket = b.bucket group by b2.target_role) f) as flows
+      from b group by rid, bucket
+    ), cut as (
+      select * from agg a where a.bucket > (select max(bucket) from agg a2 where a2.rid = a.rid)
+        - case when unit = 'week' then n * 7 else n end
+    )
+    select jsonb_build_object('unit', unit, 'restaurants', coalesce(jsonb_agg(jsonb_build_object(
+        'code', r.code, 'name', r.name, 'active', r.active,
+        'buckets', coalesce((select jsonb_agg(jsonb_build_object('start', c.bucket, 'requests', c.requests, 'done', c.done,
+            'late', c.late, 'avg_done_sec', c.avg_done_sec, 'p90_done_sec', c.p90_done_sec,
+            'avg_host_dispatch_sec', c.avg_host_dispatch_sec, 'flows', coalesce(c.flows, '{}'),
+            -- the week / night still in progress (its numbers are partial)
+            'current', c.bucket = (select case when unit = 'week' then date_trunc('week', x.d)::date else x.d end
+              from (select ((now() at time zone coalesce(r.floor->>'timezone', 'America/New_York'))
+                      - make_interval(hours => coalesce((r.floor->>'night_rollover_hour')::int, 5)))::date as d) x)) order by c.bucket)
+          from cut c where c.rid = r.id), '[]'))
+      order by r.id), '[]'))
+    from st_restaurants r where not r.is_demo);
+end $$;
+
+create or replace function st_owner_log_list(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('at', l.at, 'owner', o.name, 'restaurant', r.name, 'action', l.action, 'detail', l.detail)
+            order by l.at desc), '[]')
+          from (select * from st_owner_log order by at desc limit 200) l
+          join st_owners o on o.id = l.owner_id left join st_restaurants r on r.id = l.restaurant_id);
 end $$;
 
 -- ---------- demo account ----------
@@ -921,7 +1193,12 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
-      st_owner_restaurants(text), st_owner_create_restaurant(text,text,text,text,text,text) to anon, authenticated';
+      st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
+      st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean),
+      st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
+      st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
+      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text)
+      to anon, authenticated';
   end if;
 end $$;
--- st_bootstrap_manager stays callable only from the SQL editor (database owner).
+-- st_bootstrap_manager and st_owner_setup stay callable only from the SQL editor (database owner).

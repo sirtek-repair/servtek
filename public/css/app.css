@@ -325,3 +325,31 @@ body.runner .presets { margin-top: 10px; }
 .runs-wrap { margin-bottom: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .host-ask-label { margin-top: 26px; }
 .host-ask .textrow { margin-top: 10px; }
+/* owner screen (admin.html) */
+.owner-page .login input[type=password] { text-transform: none; }
+.owner-page .login input { text-transform: none; }
+.rest-card.off { opacity: .6; }
+.rest-card .btn-small { margin-top: 8px; }
+#rest-detail #back { margin-bottom: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.seg button { background: transparent; color: var(--muted); padding: 10px 16px; border-radius: 0; font-weight: 600; }
+.seg button.on { background: var(--surface2); color: var(--text); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 6px; color: var(--soft); font-size: 13px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+.chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 14px 6px; margin-bottom: 12px; }
+.chart-title { font-weight: 600; text-transform: none; }
+.chart-sub { color: var(--muted); font-size: 12px; margin-bottom: 4px; text-transform: none; }
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart .grid { stroke: #2a2a2f; stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .endlabel { fill: var(--soft); font-size: 12px; font-weight: 600; }
+.chart .xhair { stroke: #55555c; stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .xhair.hidden { display: none; }
+.chart .tip { position: absolute; top: 4px; min-width: 150px; background: #000; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 12px; pointer-events: none; text-transform: none; }
+.chart .tip div { margin-top: 3px; color: var(--soft); }
+.cards.improve .card .v { font-size: 22px; }
+.cards.improve .card .s { margin-top: 2px; }
+.table-view { margin: 6px 0 20px; color: var(--muted); }
+.table-view summary { cursor: pointer; padding: 8px 0; }
+.staff-form select, .floor-edit select { text-transform: none; }
