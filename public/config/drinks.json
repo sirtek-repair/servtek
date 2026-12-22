@@ -69,10 +69,9 @@
     {
       "name": "Soda",
       "aliases": [
-        "coke",
-        "diet coke",
-        "sprite",
-        "soft drink"
+        "soft drink",
+        "pop",
+        "fountain soda"
       ]
     },
     {
@@ -131,6 +130,399 @@
     {
       "name": "Paloma",
       "aliases": []
+    },
+    {
+      "name": "Coke",
+      "aliases": [
+        "coca cola",
+        "coca-cola",
+        "cola",
+        "regular coke"
+      ]
+    },
+    {
+      "name": "Diet Coke",
+      "aliases": [
+        "diet",
+        "diet cola",
+        "dc"
+      ]
+    },
+    {
+      "name": "Coke Zero",
+      "aliases": [
+        "zero",
+        "coke zero sugar"
+      ]
+    },
+    {
+      "name": "Sprite",
+      "aliases": [
+        "lemon lime",
+        "seven up",
+        "7up",
+        "7 up"
+      ]
+    },
+    {
+      "name": "Ginger Ale",
+      "aliases": [
+        "ginger ail",
+        "canada dry"
+      ]
+    },
+    {
+      "name": "Ginger Beer",
+      "aliases": [
+        "ginger bear",
+        "gingerbeer"
+      ]
+    },
+    {
+      "name": "Tonic",
+      "aliases": [
+        "tonic water"
+      ]
+    },
+    {
+      "name": "Club Soda",
+      "aliases": [
+        "soda water",
+        "club"
+      ]
+    },
+    {
+      "name": "Cranberry",
+      "aliases": [
+        "cranberry juice",
+        "cran",
+        "cranberry jus"
+      ]
+    },
+    {
+      "name": "Orange Juice",
+      "aliases": [
+        "oj",
+        "orange"
+      ]
+    },
+    {
+      "name": "Pineapple Juice",
+      "aliases": [
+        "pineapple"
+      ]
+    },
+    {
+      "name": "Grapefruit Juice",
+      "aliases": [
+        "grapefruit"
+      ]
+    },
+    {
+      "name": "Lemonade",
+      "aliases": [
+        "lemon aid"
+      ]
+    },
+    {
+      "name": "Iced Tea",
+      "aliases": [
+        "ice tea",
+        "unsweet tea",
+        "sweet tea"
+      ]
+    },
+    {
+      "name": "Red Bull",
+      "aliases": [
+        "energy drink",
+        "redbull"
+      ]
+    },
+    {
+      "name": "Sour Mix",
+      "aliases": [
+        "sweet and sour",
+        "sour"
+      ]
+    },
+    {
+      "name": "Simple Syrup",
+      "aliases": [
+        "simple"
+      ]
+    },
+    {
+      "name": "Grenadine",
+      "aliases": []
+    },
+    {
+      "name": "Lime Juice",
+      "aliases": [
+        "lime"
+      ]
+    },
+    {
+      "name": "Bloody Mary Mix",
+      "aliases": [
+        "bloody mix",
+        "mary mix"
+      ]
+    },
+    {
+      "name": "Bitters",
+      "aliases": [
+        "angostura"
+      ]
+    },
+    {
+      "name": "Martini",
+      "aliases": [
+        "gin martini",
+        "dirty martini",
+        "vodka martini",
+        "tini"
+      ]
+    },
+    {
+      "name": "Cosmopolitan",
+      "aliases": [
+        "cosmo"
+      ]
+    },
+    {
+      "name": "Daiquiri",
+      "aliases": [
+        "dakiri",
+        "daquiri"
+      ]
+    },
+    {
+      "name": "Mai Tai",
+      "aliases": [
+        "my tie",
+        "maitai"
+      ]
+    },
+    {
+      "name": "Pina Colada",
+      "aliases": [
+        "piña colada",
+        "pina coloda"
+      ]
+    },
+    {
+      "name": "Long Island Iced Tea",
+      "aliases": [
+        "long island",
+        "lit"
+      ]
+    },
+    {
+      "name": "Whiskey Sour",
+      "aliases": [
+        "whisky sour"
+      ]
+    },
+    {
+      "name": "Amaretto Sour",
+      "aliases": [
+        "amaretto"
+      ]
+    },
+    {
+      "name": "Tom Collins",
+      "aliases": [
+        "collins"
+      ]
+    },
+    {
+      "name": "Sidecar",
+      "aliases": []
+    },
+    {
+      "name": "Sazerac",
+      "aliases": []
+    },
+    {
+      "name": "Boulevardier",
+      "aliases": [
+        "boulevard"
+      ]
+    },
+    {
+      "name": "Gimlet",
+      "aliases": []
+    },
+    {
+      "name": "French 75",
+      "aliases": [
+        "french seventy five"
+      ]
+    },
+    {
+      "name": "Mint Julep",
+      "aliases": [
+        "julep"
+      ]
+    },
+    {
+      "name": "Dark and Stormy",
+      "aliases": [
+        "dark n stormy",
+        "dark & stormy"
+      ]
+    },
+    {
+      "name": "Bloody Mary",
+      "aliases": [
+        "bloody",
+        "mary"
+      ]
+    },
+    {
+      "name": "Mimosa",
+      "aliases": []
+    },
+    {
+      "name": "Bellini",
+      "aliases": []
+    },
+    {
+      "name": "Tequila Sunrise",
+      "aliases": [
+        "sunrise"
+      ]
+    },
+    {
+      "name": "Sex on the Beach",
+      "aliases": []
+    },
+    {
+      "name": "Cuba Libre",
+      "aliases": []
+    },
+    {
+      "name": "Screwdriver",
+      "aliases": [
+        "vodka orange",
+        "vodka oj"
+      ]
+    },
+    {
+      "name": "Vodka Cranberry",
+      "aliases": [
+        "vodka cran",
+        "cape cod",
+        "cape codder"
+      ]
+    },
+    {
+      "name": "Vodka Tonic",
+      "aliases": []
+    },
+    {
+      "name": "Rum Punch",
+      "aliases": [
+        "punch"
+      ]
+    },
+    {
+      "name": "Hurricane",
+      "aliases": []
+    },
+    {
+      "name": "Caipirinha",
+      "aliases": [
+        "caipi"
+      ]
+    },
+    {
+      "name": "Pisco Sour",
+      "aliases": [
+        "pisco"
+      ]
+    },
+    {
+      "name": "Aviation",
+      "aliases": []
+    },
+    {
+      "name": "Last Word",
+      "aliases": []
+    },
+    {
+      "name": "Paper Plane",
+      "aliases": []
+    },
+    {
+      "name": "Penicillin",
+      "aliases": []
+    },
+    {
+      "name": "Rob Roy",
+      "aliases": []
+    },
+    {
+      "name": "Rusty Nail",
+      "aliases": []
+    },
+    {
+      "name": "White Russian",
+      "aliases": []
+    },
+    {
+      "name": "Black Russian",
+      "aliases": []
+    },
+    {
+      "name": "Irish Coffee",
+      "aliases": []
+    },
+    {
+      "name": "Kentucky Mule",
+      "aliases": [
+        "bourbon mule"
+      ]
+    },
+    {
+      "name": "Mexican Mule",
+      "aliases": [
+        "tequila mule"
+      ]
+    },
+    {
+      "name": "Ranch Water",
+      "aliases": []
+    },
+    {
+      "name": "Michelada",
+      "aliases": [
+        "chelada"
+      ]
+    },
+    {
+      "name": "Lemon Drop",
+      "aliases": [
+        "lemon drop martini"
+      ]
+    },
+    {
+      "name": "Hot Toddy",
+      "aliases": [
+        "toddy"
+      ]
+    },
+    {
+      "name": "Sangria",
+      "aliases": []
+    },
+    {
+      "name": "Rum and Coke",
+      "aliases": [
+        "rum coke",
+        "rum n coke"
+      ]
     }
   ]
 }

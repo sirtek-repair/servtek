@@ -18,6 +18,18 @@ for (const [heard, want, fixed] of cases) {
     assert.equal(M.apply(heard, m[0]), fixed);
   });
 }
+test('mixers and classics: the fuller name comes first', () => {
+  const first = t => M.match(t, drinks)[0].name;
+  assert.equal(first('coke'), 'Coke');
+  assert.equal(first('two diet cokes'), 'Diet Coke');
+  assert.equal(first('ginger ale'), 'Ginger Ale');
+  assert.equal(first('ginger beer'), 'Ginger Beer');
+  assert.equal(first('cranbery'), 'Cranberry');
+  assert.equal(first('vodka cranberry'), 'Vodka Cranberry');
+  assert.equal(first('cosmo'), 'Cosmopolitan');
+  assert.equal(first('rum and coke'), 'Rum and Coke');
+  assert.equal(first('gin in tonic'), 'Gin and Tonic');
+});
 test('non-drink requests get no drink suggestions', () => {
   assert.deepEqual(M.match('table five needs napkins', drinks), []);
   assert.deepEqual(M.match('', drinks), []);

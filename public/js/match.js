@@ -59,8 +59,13 @@
       if (m.end < words.length && fit(m.start, m.end + 1) >= m.score - 0.1) m.end++;
       delete m.phrases;
     }
-    return [...best.values()].filter(m => m.score >= threshold)
-      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+    const ok = [...best.values()].filter(m => m.score >= threshold);
+    // A drink whose words sit inside a longer good match comes after it: "diet coke" → Diet Coke before Coke,
+    // "ginger beer" → Ginger Beer before Draft Beer, "gin in tonic" → Gin and Tonic before Tonic.
+    for (const m of ok) m.inside = ok.some(o => o !== m && o.score >= 0.7 && o.start <= m.start && o.end >= m.end && o.end - o.start > m.end - m.start);
+    ok.sort((a, b) => a.inside - b.inside || b.score - a.score || a.name.localeCompare(b.name));
+    for (const m of ok) delete m.inside;
+    return ok.slice(0, limit);
   }
 
   // Replace the matched words in text with the drink name.
