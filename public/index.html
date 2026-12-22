@@ -22,12 +22,20 @@
   <img class="logo-big" src="icons/servtek-logo-192.png" width="64" height="64" alt="">
   <h1 class="brand">ServTek</h1>
   <p class="by">by SiR Tek</p>
-  <p class="sub">staff only</p>
+  <p class="sub" id="where">staff only</p>
   <form id="form" autocomplete="off">
     <input id="pin" placeholder="pin" type="password" inputmode="numeric" autocomplete="off" required autofocus>
     <div class="error" id="error"></div>
     <button class="btn-primary" type="submit">log in</button>
     <button class="btn-plain demo-link" type="button" id="demo">try the demo</button>
+    <button type="button" class="btn-plain hidden" id="change-r">different restaurant?</button>
+  </form>
+  <form id="code-form" class="hidden" autocomplete="off">
+    <p class="note" id="code-why">this pin is used at more than one restaurant. enter your restaurant code once; this device will remember it.</p>
+    <input id="code" placeholder="restaurant code" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    <div class="error" id="code-error"></div>
+    <button class="btn-primary" type="submit">continue</button>
+    <button type="button" class="btn-plain" id="code-back">back</button>
   </form>
   <div id="side-pick" class="hidden">
     <h2>which bar side is this ipad?</h2>
@@ -52,27 +60,62 @@
       else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(me, true); }
     }).catch(e => { if (e.network && ServTek.user()?.role) location.replace(ServTek.HOME[ServTek.user().role]); });
   }
-  let loginCode = null; // 'demo' for the demo account; otherwise the PIN alone picks the restaurant
+  // This device's restaurant: from a link like index.html?r=millys, the code, or its first login.
+  const linked = (location.search.match(/[?&]r=([a-z0-9_-]+)/i) || [])[1];
+  function showPlace() {
+    const r = ServTek.restaurant();
+    $('where').textContent = r ? `${r.name} · staff only` : 'staff only';
+    $('change-r').classList.toggle('hidden', !r);
+  }
+  async function useCode(code) {
+    const p = await ServTek.rpc('st_restaurant_public', { p_code: String(code).trim().toLowerCase() }, { auth: false });
+    if (!p || !p.code) throw new Error('no restaurant with that code');
+    ServTek.setRestaurant(p); showPlace(); return p;
+  }
+  if (linked) useCode(linked).catch(() => {});
+  showPlace();
+  let loginCode = null; // 'demo' for the demo account; otherwise this device's restaurant (or none yet)
+  let heldPin = '';
   async function attempt(side) {
     $('error').textContent = '';
     try {
-      const r = await ServTek.rpc('st_login', { p_restaurant: loginCode, p_pin: $('pin').value, p_side: side || null }, { auth: false });
+      const place = loginCode || (ServTek.restaurant() || {}).code || null;
+      const r = await ServTek.rpc('st_login', { p_restaurant: place, p_pin: heldPin || $('pin').value, p_side: side || null }, { auth: false });
+      if (!loginCode && r.user.restaurant) ServTek.setRestaurant(r.user.restaurant); // the device remembers its restaurant
       ServTek.setSession(r.token, r.user);
       if (r.user.role) location.replace(ServTek.HOME[r.user.role]);
       else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(r.user, true); } // several dashboards: pick one
     } catch (e) {
+      if (e.code === 'ST_RESTAURANT') { // this PIN is at more than one restaurant: ask which, once
+        heldPin = $('pin').value; $('form').classList.add('hidden'); $('code-form').classList.remove('hidden'); $('code').focus();
+        return;
+      }
+      if (e.code === 'ST404' && !loginCode) { ServTek.setRestaurant(null); showPlace(); }
       if (e.code === 'ST_SIDE') {
+        heldPin = heldPin || $('pin').value;
         $('form').classList.add('hidden'); $('side-pick').classList.remove('hidden');
         $('sides').innerHTML = Object.entries((e.data && e.data.sides) || {}).map(([id, s]) =>
           `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('');
         return;
       }
+      heldPin = '';
       $('error').textContent = e.network ? 'no connection to ServTek' : e.message;
       $('pin').value = ''; $('pin').focus();
     }
   }
-  $('form').addEventListener('submit', e => { e.preventDefault(); loginCode = null; attempt(); });
-  const demo = () => { loginCode = 'demo'; $('pin').value = 'demo'; attempt(); };
+  $('form').addEventListener('submit', e => { e.preventDefault(); loginCode = null; heldPin = ''; attempt(); });
+  $('code-form').addEventListener('submit', async e => {
+    e.preventDefault(); $('code-error').textContent = '';
+    try { await useCode($('code').value); } catch (err) { $('code-error').textContent = err.network ? 'no connection to ServTek' : err.code === 'ST403' ? err.message : 'no restaurant with that code'; return; }
+    $('code-form').classList.add('hidden'); $('form').classList.remove('hidden'); attempt();
+  });
+  $('code-back').addEventListener('click', () => { heldPin = ''; $('code-form').classList.add('hidden'); $('form').classList.remove('hidden'); $('pin').value = ''; $('pin').focus(); });
+  $('change-r').addEventListener('click', () => {
+    ServTek.setRestaurant(null); showPlace(); heldPin = '';
+    $('code-why').textContent = 'enter your restaurant code. this device will remember it.';
+    $('form').classList.add('hidden'); $('code-form').classList.remove('hidden'); $('code').focus();
+  });
+  const demo = () => { loginCode = 'demo'; heldPin = ''; $('pin').value = 'demo'; attempt(); };
   $('demo').addEventListener('click', demo);
   $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });
 })();

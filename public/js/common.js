@@ -22,6 +22,10 @@
   ServTek.configured = () => !!SB.url && !/YOUR-PROJECT/.test(SB.url) && !!SB.anonKey && !/YOUR-ANON/.test(SB.anonKey);
 
   // ---------- session ----------
+  // The restaurant this device belongs to ({code, name}). Set by a link like index.html?r=millys, the restaurant code,
+  // or the first login on the device. Kept when someone logs out.
+  ServTek.restaurant = () => { try { return JSON.parse(localStorage.getItem('servtek_restaurant')); } catch { return null; } };
+  ServTek.setRestaurant = r => { if (r && r.code) localStorage.setItem('servtek_restaurant', JSON.stringify({ code: r.code, name: r.name || r.code })); else localStorage.removeItem('servtek_restaurant'); };
   ServTek.token = () => localStorage.getItem(TOKEN_KEY);
   ServTek.user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; } };
   ServTek.setSession = (token, user) => { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); };
@@ -29,7 +33,7 @@
   const toLogin = () => { if (!/index\.html$|\/$/.test(location.pathname)) location.replace('index.html'); };
 
   // ---------- database calls ----------
-  const STATUS = { ST400: 400, ST401: 401, ST403: 403, ST404: 404, ST409: 409, ST429: 429, ST_SIDE: 400 };
+  const STATUS = { ST400: 400, ST401: 401, ST403: 403, ST404: 404, ST409: 409, ST429: 429, ST_SIDE: 400, ST_RESTAURANT: 400 };
   ServTek.rpc = async function (fn, args = {}, { timeoutMs = 8000, auth = true } = {}) {
     if (!ServTek.configured()) throw Object.assign(new Error('ServTek is not connected to Supabase yet (supabase-config.js).'), { status: 0 });
     const ctrl = new AbortController();

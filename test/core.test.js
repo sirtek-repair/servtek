@@ -432,13 +432,13 @@ test('restaurants: Milly’s and Ray’s never see or change each other’s staf
   const ow = env.owner;
   const rlist = (await ow.call('st_owner_restaurant_save', { p_code: 'rays', p_name: 'Ray’s', p_timezone: 'America/Chicago', p_active: true })).body;
   assert.ok(rlist.some(r => r.code === 'rays' && r.name === 'Ray’s' && r.timezone === 'America/Chicago'));
-  const dup = await ow.call('st_owner_staff_save', { p_code: 'rays', p_id: null, p_display_name: 'Ray', p_dashboards: ['manager'], p_pin: '999999', p_active: true });
-  assert.equal(dup.code, 'ST400'); assert.ok(!/milly/i.test(dup.body.message), 'doesn’t say where the PIN is used');
-  assert.equal((await ow.call('st_owner_staff_save', { p_code: 'rays', p_id: null, p_display_name: 'Ray', p_dashboards: ['manager'], p_pin: '919191', p_active: true })).status, 200);
-  const ray = await env.login('919191', null, 'rays');
-  // the PIN alone (no restaurant code) logs each person into their own restaurant
-  assert.equal((await env.rpc('st_login', { p_restaurant: null, p_pin: '919191', p_side: null })).body.user.restaurant.code, 'rays');
-  assert.equal((await env.rpc('st_login', { p_restaurant: null, p_pin: '999999', p_side: null })).body.user.restaurant.code, 'millys');
+  // the owner adds Ray's first manager, with the SAME pin as Milly's manager (PINs only need to differ within a restaurant)
+  assert.equal((await ow.call('st_owner_staff_save', { p_code: 'rays', p_id: null, p_display_name: 'Ray', p_dashboards: ['manager'], p_pin: '999999', p_active: true })).status, 200);
+  const ray = await env.login('999999', null, 'rays');
+  assert.equal((await env.login('999999')).user.display_name, 'Manager One', 'same pin on a Milly’s device is still Milly’s manager');
+  // a device that doesn't know its restaurant: a PIN at two restaurants asks for the code; a PIN at only one logs straight in
+  assert.equal((await env.rpc('st_login', { p_restaurant: null, p_pin: '999999', p_side: null })).body.error, 'ST_RESTAURANT');
+  assert.equal((await env.rpc('st_login', { p_restaurant: null, p_pin: '919191', p_side: null })).body.error, 'ST401');
   const side = (await env.rpc('st_login', { p_restaurant: null, p_pin: '4444', p_side: null })).body;
   assert.equal(side.error, 'ST_SIDE'); assert.deepEqual(Object.keys(side.sides).sort(), ['left', 'window'], 'bar iPad gets its restaurant’s sides');
   assert.equal(ray.user.restaurant.code, 'rays'); assert.equal(ray.user.display_name, 'Ray'); assert.equal(ray.user.owner, undefined);
@@ -446,11 +446,11 @@ test('restaurants: Milly’s and Ray’s never see or change each other’s staf
   assert.equal((await env.mgr.call('st_owner_restaurants')).code, 'ST401');
   await ray.call('st_switch', { p_role: 'manager', p_side: null });
 
-  // Ray's own staff: a busser (Milly's busser1's PIN 1111 is refused) and a bartender on Ray's one bar side
-  assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'raybus', p_dashboards: ['busser'], p_pin: '1111', p_active: true })).code, 'ST400');
-  assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'raybus', p_dashboards: ['busser'], p_pin: '1212', p_active: true })).status, 200);
+  // Ray's own staff: a busser whose PIN 1111 is also Milly's busser1, and a bartender on Ray's one bar side
+  assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'raybus', p_dashboards: ['busser'], p_pin: '1111', p_active: true })).status, 200);
+  assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'dup', p_dashboards: ['busser'], p_pin: '1111', p_active: true })).code, 'ST400', 'unique within Ray’s');
   assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'raybar', p_dashboards: ['bartender'], p_pin: '8181', p_active: true })).status, 200);
-  const rayBus = await env.login('1212', null, 'rays'), rayBar = await env.login('8181', 'bar', 'rays');
+  const rayBus = await env.login('1111', null, 'rays'), rayBar = await env.login('8181', 'bar', 'rays');
   assert.equal(rayBus.user.display_name, 'raybus');
   assert.equal((await env.login('1111')).user.display_name, 'busser1');
   assert.equal((await env.rpc('st_login', { p_restaurant: 'rays', p_pin: '4444', p_side: 'window' })).code, 'ST401', 'Milly’s pins don’t work at Ray’s');

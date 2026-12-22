@@ -359,3 +359,5 @@ body.runner .presets { margin-top: 10px; }
 .chip:disabled { opacity: .4; }
 .chip small { font-weight: 400; margin-left: 4px; }
 .login .admin-link { display: block; margin-top: 28px; text-align: center; color: var(--muted); font-size: 12px; letter-spacing: .06em; opacity: .7; }
+.login #change-r { border: 0; min-height: 0; padding: 14px 0 0; font-size: 13px; color: var(--muted); text-transform: none; text-decoration: underline; background: none; }
+.login #code-form .note { margin: 0 0 12px; }

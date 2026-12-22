@@ -17,7 +17,8 @@ Every screen can mark what it sent or received as DONE. The manager sees every f
 One Supabase project runs every restaurant. Each person, request, floor setup and wi-fi network belongs to one restaurant, and every database function only reads and changes the logged-in person's restaurant, so a restaurant never sees another's staff, requests or reports.
 
 - Restaurants now: **Milly's** (code `millys`, the pilot), **Ray's** (code `rays`, no staff yet) and the **demo** (code `demo`).
-- **Logging in:** everyone uses `https://sirtek-repair.github.io/servtek/` (add it to the home screen). The PIN alone logs each person into their own restaurant, so **every PIN is different across all restaurants**; picking a PIN that's taken says so without saying where. The small **admin** link at the bottom opens the owner screen.
+- **Logging in:** everyone uses `https://sirtek-repair.github.io/servtek/` (add it to the home screen) and types their PIN. Each device remembers its restaurant after its first login. PINs only need to be different **within a restaurant**; if a new device gets a PIN that's used at more than one restaurant, it asks for the restaurant code once. A device can also be set up with `index.html?r=millys`. The small **admin** link at the bottom opens the owner screen.
+- **Staff belong to the manager's restaurant:** people a manager adds always go to that manager's restaurant; the owner adds people to the restaurant they have open.
 - **Adding a restaurant:** on the owner screen (below), or in the SQL Editor:
   ```sql
   insert into st_restaurants (code, name, floor) values ('newplace', 'New Place', st_default_floor());
@@ -79,7 +80,7 @@ Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and
 
 ```
 public/                 the web app (published to GitHub Pages)
-  index.html            PIN login (the PIN picks the restaurant) + dashboard picker + admin link
+  index.html            PIN login (device remembers its restaurant) + dashboard picker + admin link
   admin.html            owner screen: restaurants, staff, floor, wi-fi, night reports, trends, change log
   busser.html           bar supply requests (both sides) + send drinks to a bar side
   runner.html           section + table/seat + request → host, or log it (I’ll handle it)
