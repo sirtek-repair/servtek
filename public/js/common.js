@@ -225,6 +225,8 @@
         ${askSide
           ? sides.map(([id, s]) => `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('')
           : (me.dashboards || []).map(d => `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-dash="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}
+        ${!askSide && me.demo ? `<p class="note demo-tip">testing on several devices? log in to the demo on each one and open a different screen:
+          a runner on one phone, the bar on an ipad, the host on another. what one sends shows up on the others, just like a real shift.</p>` : ''}
         <div class="error" id="dash-error"></div>
         ${askSide ? '<button type="button" class="btn-plain" data-back>back</button>'
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}

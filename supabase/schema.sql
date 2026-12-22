@@ -57,6 +57,9 @@ create unique index if not exists st_restaurants_setup_code on st_restaurants (s
 alter table st_restaurants add column if not exists invite_name text;
 -- Street address, so two restaurants with the same name (two Milly's) are easy to tell apart.
 alter table st_restaurants add column if not exists address text;
+-- Codes a restaurant used before the owner changed it: devices set up with one keep working, and no other
+-- restaurant can take one.
+alter table st_restaurants add column if not exists old_codes text[] not null default '{}';
 alter table st_restaurants add column if not exists invite_email text;
 alter table st_restaurants add column if not exists invited_at timestamptz;
 -- guest wi-fi used to be one setting for the whole database: it belongs to Milly's
@@ -255,6 +258,26 @@ create or replace function st_norm_setup_code(p text) returns text language sql 
   from (select upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g')) as x) t;
 $$;
 
+-- Is this restaurant code free (not used now or before by another restaurant, and not a reserved word)?
+create or replace function st_code_free(p_code text, p_except bigint default null) returns boolean
+language sql stable set search_path = public as $$
+  select p_code not in ('demo', 'admin', 'signup', 'owner', 'servtek')
+    and not exists (select 1 from st_restaurants where id is distinct from p_except and (code = p_code or p_code = any (old_codes)));
+$$;
+-- A random restaurant code like k7qm2x: 6 lowercase letters and numbers, without look-alikes (0/o, 1/l/i), never used before.
+drop function if exists st_code_from_name(text);
+create or replace function st_new_restaurant_code() returns text
+language plpgsql volatile set search_path = public, extensions as $$
+declare abc text := 'abcdefghjkmnpqrstuvwxyz23456789'; c text; b bytea;
+begin
+  loop
+    b := gen_random_bytes(6); c := '';
+    for i in 0..5 loop c := c || substr(abc, 1 + (get_byte(b, i) % 31), 1); end loop;
+    exit when c ~ '[a-z]' and c ~ '[0-9]' and st_code_free(c);
+  end loop;
+  return c;
+end $$;
+
 create or replace function st_setting_int(k text, dflt int) returns int
 language sql stable as $$ select coalesce((select (value #>> '{}')::int from st_settings where key = k), dflt) $$;
 
@@ -369,7 +392,7 @@ begin
     perform st_err('ST429', 'Too many wrong PINs. Wait 5 minutes or ask a manager.');
   end if;
   if code_ is not null then
-    select id into rid from st_restaurants where code = code_;
+    select id into rid from st_restaurants where code = code_ or code_ = any (old_codes) order by (code = code_) desc limit 1;
     if rid is null then
       insert into st_login_failures (username) values (ck);
       return jsonb_build_object('error', 'ST404', 'message', 'Unknown restaurant code');
@@ -945,6 +968,26 @@ begin
   return st_owner_restaurants(p_token);
 end $$;
 
+-- Owner: change a restaurant's code when it asks: p_new = the code it wants, or null for a new random one. The old code
+-- keeps working on devices set up with it (they move to the new code at their next login) and is never given to another
+-- restaurant.
+create or replace function st_owner_restaurant_code(p_token text, p_code text, p_new text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code); r st_restaurants;
+  nc text := lower(trim(coalesce(p_new, '')));
+begin
+  select * into r from st_restaurants where id = rid;
+  if r.is_demo then perform st_err('ST403', 'The demo’s code can’t change'); end if;
+  if nc = '' then nc := st_new_restaurant_code(); end if;
+  if nc = r.code then return st_owner_restaurants(p_token); end if;
+  if nc !~ '^[a-z0-9][a-z0-9-]{1,29}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
+  if not st_code_free(nc, rid) then perform st_err('ST409', 'That code is taken (or was used before). Pick another.'); end if;
+  update st_restaurants set code = nc, old_codes = array(select distinct x from unnest(old_codes || r.code) x where x <> nc)
+    where id = rid;
+  perform st_owner_note(oid, rid, 'changed code', jsonb_build_object('from', r.code, 'to', nc));
+  return st_owner_restaurants(p_token);
+end $$;
+
 -- Owner: a new setup code for a restaurant nobody works at yet (e.g. the old one was lost).
 create or replace function st_owner_setup_code(p_token text, p_code text) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
@@ -1089,7 +1132,8 @@ create or replace function st_restaurant_public(p_code text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce((select case when active then jsonb_build_object('code', code, 'name', name, 'sides', floor->'sides')
                    else jsonb_build_object('error', 'ST403', 'message', 'ServTek is turned off for this restaurant') end
-                   from st_restaurants where code = lower(trim(coalesce(p_code, '')))),
+                   from st_restaurants where code = lower(trim(coalesce(p_code, ''))) or lower(trim(coalesce(p_code, ''))) = any (old_codes)
+                   order by (code = lower(trim(coalesce(p_code, '')))) desc limit 1),
                   jsonb_build_object('error', 'ST404', 'message', 'Unknown restaurant code'));
 $$;
 
@@ -1234,9 +1278,15 @@ declare oid bigint := st_owner_auth(p_token); code_ text := lower(trim(coalesce(
   tz text := nullif(trim(coalesce(p_timezone, '')), ''); r st_restaurants;
 begin
   if tz is not null and not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
+  if code_ = '' then
+    -- a new restaurant gets a random code
+    if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
+    code_ := st_new_restaurant_code();
+  end if;
   select * into r from st_restaurants where code = code_;
   if r.id is null then
     if code_ !~ '^[a-z0-9-]{2,30}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
+    if not st_code_free(code_) then perform st_err('ST409', 'That code is taken (or was used before). Pick another.'); end if;
     if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
     insert into st_restaurants (code, name, floor, active, setup_code, address)
       values (code_, nm, st_default_floor() || jsonb_build_object('timezone', coalesce(tz, 'America/New_York')), coalesce(p_active, true),
@@ -1404,7 +1454,7 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
-      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text),
+      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),

@@ -88,7 +88,6 @@
       <h2 class="sec">add a restaurant</h2>
       <p class="note">it gets a one-time setup code. invite its manager from its card: they set up the floor and their login with the sign-up guide.</p>
       <form id="rest-new" class="staff-form" autocomplete="off">
-        <input name="code" placeholder="code, e.g. rays" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <input name="name" placeholder="restaurant name" maxlength="60" required>
         <input name="address" placeholder="street address, city, state (the manager can fill it in)" maxlength="160">
         <select name="tz" aria-label="time zone">${zones.map(z => `<option>${esc(z)}</option>`).join('')}</select>
@@ -142,13 +141,12 @@
     }
     if (e.target.id !== 'rest-new') return;
     e.preventDefault(); const f = e.target;
-    const code = f.code.value.trim().toLowerCase();
-    if (restaurants.some(r => r.code === code)) { flash('that code is taken'); return; }
+    const before = new Set(restaurants.map(r => r.code));
     try {
-      const list = await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true, p_address: f.address.value });
-      const added = list.find(r => r.code === code);
+      const list = await call('st_owner_restaurant_save', { p_code: null, p_name: f.name.value, p_timezone: f.tz.value, p_active: true, p_address: f.address.value });
+      const added = list.find(r => !before.has(r.code));
       await loadOverview();
-      flash(`added ${esc(added ? added.name : '')}. invite its manager from its card below (setup code <b>${esc(added && added.setup_code || '')}</b>).`, 'ok', 8000);
+      flash(`added ${esc(added ? added.name : '')} (code <b>${esc(added ? added.code : '')}</b>). invite its manager from its card below.`, 'ok', 8000);
     }
     catch (x) { flash(`not added — ${esc(x.message)}`); }
   });
@@ -180,7 +178,8 @@
         currentFloor = await call('st_owner_floor', { p_code: code });
         if (!$('night').value) $('night').value = ServTekReports.nightOf(new Date(Date.now() - 864e5).toISOString(), floorConfig());
         await loadNight();
-      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').address.value = current.address || ''; $('rest-edit').active.checked = current.active; }
+      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').address.value = current.address || ''; $('rest-edit').active.checked = current.active;
+        $('code-edit').code.value = current.code; $('code-edit').classList.toggle('hidden', !!current.demo); }
     })().catch(e => flash(`couldn’t load: ${esc(e.message)}`));
   }
   $('rd-nav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) showSub(b.dataset.sub); });
@@ -240,6 +239,23 @@
       flash(w.ssid ? `wi-fi saved: ${esc(w.ssid)}` : 'wi-fi cleared', 'ok', 2500); }
     catch (x) { flash(`not saved — ${esc(x.message)}`); }
   });
+  // change the code when the restaurant asks: a new random one, or the one they want
+  async function changeCode(wanted) {
+    const what = wanted ? `to ${wanted}` : 'to a new random code';
+    if (!confirm(`change ${current.name}'s code from ${current.code} ${what}? devices set up with ${current.code} keep working.`)) return;
+    const before = new Set(restaurants.map(r => r.code));
+    try {
+      restaurants = await call('st_owner_restaurant_code', { p_code: current.code, p_new: wanted || null });
+      current = restaurants.find(r => r.code === wanted) || restaurants.find(r => !before.has(r.code)) || current;
+      $('code-edit').code.value = current.code;
+      flash(`code changed to <b>${esc(current.code)}</b>. new devices use ${esc(deviceLink(current.code))}`, 'ok', 6000);
+    } catch (x) { $('code-edit').code.value = current.code; flash(`not changed — ${esc(x.message)}`); }
+  }
+  $('code-edit').addEventListener('submit', e => {
+    e.preventDefault(); const nc = e.target.code.value.trim().toLowerCase();
+    if (nc && nc !== current.code) changeCode(nc);
+  });
+  $('code-random').addEventListener('click', () => changeCode(null));
   $('rest-edit').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target;
     if (!f.active.checked && current.active && !confirm(`turn ServTek off at ${current.name}? everyone there is logged out.`)) return;

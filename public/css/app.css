@@ -405,3 +405,42 @@ body.runner .presets { margin-top: 10px; }
 .rest-addr { font-size: 13px; color: var(--muted); margin-top: 2px; text-transform: none; font-weight: 400; }
 .staff-form input[name=address], #rest-edit input[name=address] { text-transform: none; }
 .rest-head { flex-wrap: wrap; } .rest-head .rest-addr { flex-basis: 100%; margin-left: 0; padding-left: 0; }
+/* login number pad */
+.login .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 14px; }
+.login .pad button { min-height: 64px; font-size: 26px; font-weight: 600; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
+.login .pad button:active { background: #bb9754; color: #0c0c0e; border-color: #bb9754; }
+.login .pad .pad-fn { font-size: 16px; color: var(--muted); }
+.login #pin { text-align: center; font-size: 24px; letter-spacing: .4em; }
+.login #pin::placeholder { letter-spacing: normal; font-size: 16px; }
+/* Gold shimmer on the main gold buttons: a metallic gold gradient and a soft light sweep every few seconds.
+   Not on selected toggles (gold there means "picked"), and off for people who turn on reduce motion. */
+.btn-primary, .dash-btn, .send:not(.self), .act-dispatch, .toolbar a.btn.primary, .invite-form button,
+.staff-form button:not(.btn-plain), .staff-card button:not(.btn-plain) {
+  position: relative; overflow: hidden; isolation: isolate;
+  background-image: linear-gradient(135deg, #d6b778 0%, #bb9754 42%, #9c7b40 100%);
+}
+.btn-primary::after, .dash-btn::after, .send:not(.self)::after, .act-dispatch::after, .toolbar a.btn.primary::after, .invite-form button::after,
+.staff-form button:not(.btn-plain)::after, .staff-card button:not(.btn-plain)::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(110deg, transparent 32%, rgba(255, 247, 224, .55) 50%, transparent 68%);
+  transform: translateX(-130%); animation: st-shimmer 5s ease-in-out infinite;
+}
+.btn-primary:disabled::after, .send:disabled::after { animation: none; opacity: 0; }
+@keyframes st-shimmer { 0%, 70% { transform: translateX(-130%); } 100% { transform: translateX(130%); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary::after, .dash-btn::after, .send:not(.self)::after, .act-dispatch::after, .toolbar a.btn.primary::after, .invite-form button::after,
+  .staff-form button:not(.btn-plain)::after, .staff-card button:not(.btn-plain)::after { animation: none; opacity: 0; }
+}
+.staff-form .btn-plain, .staff-card .btn-plain { background: transparent; color: var(--soft); border: 1px solid var(--border); }
+/* PIN dots (no text box) */
+.login .pin-dots { display: flex; justify-content: center; gap: 16px; min-height: 22px; margin: 8px 0 10px; }
+.login .pin-dots span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #55555c; transition: transform .12s, background .12s, border-color .12s; }
+.login .pin-dots span.on { background: #bb9754; border-color: #bb9754; transform: scale(1.08); }
+.login .pin-dots.shake { animation: st-shake .35s; }
+@keyframes st-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+.login #error { text-align: center; min-height: 20px; }
+/* demo, new restaurant, admin: small and tucked at the bottom */
+.login-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--border); }
+.login-foot a, .login-foot button { background: none; border: 0; padding: 4px 2px; min-height: 0; width: auto; color: var(--muted); font-size: 12px; letter-spacing: .04em; text-decoration: none; font-weight: 500; }
+.login-foot a:hover, .login-foot button:hover { color: var(--text); }

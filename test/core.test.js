@@ -683,6 +683,22 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   const staff = (await mgr.call('st_staff_save', { p_id: null, p_display_name: 'Newbie', p_dashboards: ['busser'], p_pin: '1111', p_active: true })).body;
   assert.deepEqual(staff.map(x => x.display_name).sort(), ['Dee', 'Newbie']);
   assert.equal((await env.login('1111', null, 'gus')).user.restaurant.code, 'gus');
+  // random codes for new restaurants; the owner can change a code, the old one keeps working and is never reused
+  const known = new Set(staff.length ? (await ow.call('st_owner_restaurants')).body.map(x => x.code) : []);
+  const auto = (await ow.call('st_owner_restaurant_save', { p_code: null, p_name: 'Gus’s Tavern', p_timezone: '', p_active: true })).body;
+  const fresh1 = auto.find(x => !known.has(x.code));
+  assert.match(fresh1.code, /^[a-hj-km-np-z2-9]{6}$/, 'random 6-character code without look-alikes');
+  const auto2 = (await ow.call('st_owner_restaurant_save', { p_code: '', p_name: 'Gus’s Tavern', p_timezone: '', p_active: true })).body;
+  assert.equal(new Set(auto2.map(x => x.code)).size, auto2.length, 'codes are unique');
+  const rnd = (await ow.call('st_owner_restaurant_code', { p_code: fresh1.code, p_new: null })).body;
+  assert.ok(!rnd.some(x => x.code === fresh1.code) && rnd.some(x => x.name === 'Gus’s Tavern' && /^[a-hj-km-np-z2-9]{6}$/.test(x.code)), 'new random code on request');
+  assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'gus', p_new: 'Bad Code!' })).code, 'ST400');
+  assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'gus', p_new: 'millys' })).code, 'ST409');
+  assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'gus', p_new: 'gus-austin' })).status, 200);
+  assert.equal((await env.login('1111', null, 'gus')).user.restaurant.code, 'gus-austin', 'a device with the old code still logs in, and learns the new one');
+  assert.equal((await env.rpc('st_restaurant_public', { p_code: 'gus' })).body.code, 'gus-austin');
+  assert.equal((await ow.call('st_owner_restaurant_save', { p_code: 'gus', p_name: 'Someone Else', p_timezone: '', p_active: true })).code, 'ST409', 'old code never reused');
+  assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'demo', p_new: 'demo-2' })).code, 'ST403');
   // a lost code can be replaced while nobody works there
   const l2 = (await ow.call('st_owner_restaurant_save', { p_code: 'hal', p_name: 'Hal', p_timezone: '', p_active: true })).body;
   const old = l2.find(x => x.code === 'hal').setup_code;

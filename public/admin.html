@@ -81,6 +81,12 @@
           <button type="submit">save</button>
         </form>
         <p class="note">turning a restaurant off logs everyone there out and stops new logins. nothing is deleted; turn it back on any time.</p>
+        <form id="code-edit" class="staff-form" autocomplete="off">
+          <input name="code" placeholder="restaurant code" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="restaurant code">
+          <button type="submit">use this code</button>
+          <button type="button" class="btn-plain" id="code-random">new random code</button>
+        </form>
+        <p class="note">the restaurant code is what a new device types in, or the end of its link (…?r=code). new restaurants get a random one. if a restaurant asks, give it a new random code or type the one it wants. devices set up with the old code keep working.</p>
       </div>
     </div>
   </section>
