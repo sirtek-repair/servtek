@@ -51,7 +51,9 @@ main { padding: 14px 14px 110px; max-width: 1100px; margin: 0 auto; }
 /* ---------- login + dashboard picker ---------- */
 .login { max-width: 420px; margin: 9vh auto; padding: 20px; }
 .login h1 { font-family: Georgia, 'Times New Roman', serif; font-size: 30px; margin: 0; }
-.login .sub { color: var(--muted); margin: 2px 0 22px; font-size: 12px; }
+.login .by { color: var(--muted); margin: 0; font-size: 12px; letter-spacing: .04em; text-transform: none; }
+.login #change-r { border: 0; min-height: 0; padding: 14px 0 0; font-size: 13px; color: var(--muted); text-decoration: underline; background: none; width: auto; }
+.login .sub { color: var(--muted); margin: 10px 0 22px; font-size: 13px; }
 .login h2, .overlay-box h2 { font-size: 22px; margin: 0 0 14px; }
 .login input { width: 100%; padding: 15px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); margin-bottom: 10px; }
 .btn-primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 15px; min-height: 54px; width: 100%; }
@@ -295,5 +297,27 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .runner-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .runner-actions .send { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; margin: 0; }
 .runner-actions .send small { font-size: 12px; font-weight: 500; opacity: .75; }
-.send.self { background: var(--surface2); color: var(--text); border: 2px solid var(--accent); }
+.send.self { background: #7C9AB0; color: #0c0c0e; border: 0; }
 body.runner .presets { margin-top: 10px; }
+
+/* Admin → floor */
+.floor-edit textarea, .floor-edit select, .floor-edit input { min-height: 46px; text-transform: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; font: inherit; font-size: 16px; min-width: 0; }
+.floor-edit textarea { width: 100%; padding: 10px 12px; resize: vertical; }
+.floor-edit :is(input, select, textarea):focus { outline: none; border-color: var(--accent); }
+.floor-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.floor-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.floor-row input { flex: 1; }
+.floor-row label { display: grid; gap: 4px; }
+.floor-card { display: grid; grid-template-columns: 1.2fr 1fr 1.6fr auto; gap: 8px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+.floor-card input, .floor-card select { background: #000; }
+.floor-btns { display: flex; gap: 6px; }
+.floor-edit .btn-primary { margin-top: 16px; }
+@media (max-width: 700px) { .floor-card { grid-template-columns: 1fr 1fr; } .floor-card [data-f=seats] { grid-column: 1 / -1; } }
+/* Admin → restaurants (owner) */
+.rest-list { display: grid; gap: 10px; margin-bottom: 16px; }
+.rest-head { font-size: 18px; margin-bottom: 6px; }
+.rest-head .muted { color: var(--muted); font-size: 14px; margin-left: 6px; }
+.rest-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 6px; color: var(--muted); }
+.rest-stats b { color: var(--text); }
+.rest-card a { color: var(--accent); word-break: break-all; }
+.staff-form select { padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: #000; color: var(--text); min-width: 0; }

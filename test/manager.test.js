@@ -5,9 +5,8 @@ const path = require('path');
 const { boot, drink, toHost, supplies } = require('./helpers');
 const R = require('../public/js/reports.js');
 
-// Same shape the browser builds from the config files (ServTek.loadConfig).
-const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'config', 'servtek.config.json'), 'utf8'));
-const config = { ...raw, sides: Object.fromEntries(Object.entries(raw.sides).map(([id, s]) => [id, { label: s.label, header: s.header }])) };
+// Milly's floor, read the way the browser reads it (st_floor).
+let config;
 
 const NIGHT = '2026-12-18'; // America/New_York, UTC-5
 const at = (hhmm, day = 0) => { const [h, m] = hhmm.split(':').map(Number); return new Date(Date.UTC(2026, 11, 18 + day, h + 5, m)).toISOString(); };
@@ -16,6 +15,7 @@ let env, busser, runner, host, barW;
 const ids = {};
 test.before(async () => {
   env = await boot();
+  config = (await env.mgr.call('st_floor')).body;
   busser = await env.login('1111'); runner = await env.login('2222'); host = await env.login('3333');
   barW = await env.login('4444', 'window');
   // section null = busser drink to that side; section set = runner request to the host; 'supply' = bar → busser
@@ -101,12 +101,12 @@ test('staff: add, rename, reset PIN, turn off (logs them out)', async () => {
   const s = await env.login('4321');
   await save({ p_id: maria.id, p_display_name: 'Maria G', p_dashboards: ['runner'], p_pin: '5432' });
   assert.equal((await s.call('st_queue')).code, 'ST401', 'PIN change logs out old devices');
-  assert.equal((await env.rpc('st_login', { p_pin: '4321', p_side: null })).code, 'ST401', 'old PIN no longer works');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4321', p_side: null })).code, 'ST401', 'old PIN no longer works');
   const s2 = await env.login('5432');
   assert.equal(s2.user.role, 'runner'); assert.equal(s2.user.display_name, 'Maria G');
   await save({ p_id: maria.id, p_display_name: 'Maria G', p_dashboards: ['runner'], p_active: false });
   assert.equal((await s2.call('st_queue')).code, 'ST401');
-  assert.equal((await env.rpc('st_login', { p_pin: '5432', p_side: null })).code, 'ST401', 'turned-off login refused');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '5432', p_side: null })).code, 'ST401', 'turned-off login refused');
   assert.equal((await save({ p_id: env.mgr.user.id, p_display_name: 'M', p_dashboards: ['manager'], p_active: false })).code, 'ST400', 'cannot turn off self');
   assert.equal((await host.call('st_staff_list')).code, 'ST403');
   const pins = await env.db.query(`select count(*) n from st_staff where pin_hash ~ '^\\d+$' or pin_key ~ '^\\d+$'`);

@@ -1,7 +1,8 @@
 // Shared client code for every ServTek screen.
 // - rpc(): calls the st_* database functions in Supabase (the only way devices touch data)
 // - session: the staff login token lives in this device's localStorage
-// - config: the editable files in /config (sides, sections, drink menu, hour blocks)
+// - config: the restaurant's floor (sides, sections, supplies, time zone, hour blocks) from its database,
+//   which a manager edits in Admin → floor, plus the shared drink list in /config/drinks.json
 // - connectLive(): keeps the screen's queue current. A device checks in with Supabase every few
 //   seconds (this is also how the app knows a bar iPad is logged in, for COVERING) and refreshes
 //   at once when another device pings the Realtime channel after a change.
@@ -24,6 +25,9 @@
   ServTek.token = () => localStorage.getItem(TOKEN_KEY);
   ServTek.user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; } };
   ServTek.setSession = (token, user) => { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); };
+  // The restaurant this device belongs to (its code, e.g. millys). Kept when someone logs out.
+  ServTek.restaurant = () => localStorage.getItem('servtek_restaurant');
+  ServTek.setRestaurant = c => { if (c) localStorage.setItem('servtek_restaurant', String(c).trim().toLowerCase()); else localStorage.removeItem('servtek_restaurant'); };
   ServTek.clearSession = () => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); };
   const toLogin = () => { if (!/index\.html$|\/$/.test(location.pathname)) location.replace('index.html'); };
 
@@ -241,32 +245,40 @@
 
   ServTek.logout = async () => { try { await ServTek.rpc('st_logout', {}, { timeoutMs: 3000 }); } catch {} ServTek.clearSession(); location.replace('index.html'); };
 
-  // ---------- editable config files ----------
+  // ---------- the restaurant's floor ----------
   let lastConfig = null;
+  ServTek.normalizeFloor = function (c, d) {
+    if (!c.sides || !Array.isArray(c.sections) || !Object.keys(c.sides).length) throw new Error('the floor has no bar sides or sections yet');
+    return {
+      restaurant: c.restaurant || null,
+      sides: Object.fromEntries(Object.entries(c.sides).map(([id, s]) => [id, { label: s.label, header: s.header || s.label }])),
+      sections: c.sections.map(s => ({ id: s.id, label: s.label, seats: s.seats || '', side: s.side,
+        seat_list: Array.isArray(s.seat_list) ? s.seat_list.map(String) : [] })),
+      supplies: (c.supplies || []).map(x => (typeof x === 'string' ? x : x.name)).filter(Boolean),
+      drinks: (d.drinks || []).map(x => ({ name: x.name, quick: !!x.quick, aliases: x.aliases || [] })),
+      timezone: c.timezone || 'America/New_York',
+      hour_blocks: c.hour_blocks || [],
+      night_rollover_hour: c.night_rollover_hour ?? 5,
+      overdue_minutes: lastConfig?.overdue_minutes || 3,
+    };
+  };
+  let drinksCache = null;
   ServTek.loadConfig = async function () {
-    const get = async f => { const r = await fetch(`config/${f}`, { cache: 'no-cache' }); if (!r.ok) throw new Error(`config/${f}: ${r.status}`); return r.json(); };
     try {
-      const [c, d, sup] = await Promise.all([get('servtek.config.json'), get('drinks.json'), get('supplies.json')]);
-      if (!c.sides || !Array.isArray(c.sections) || !Array.isArray(d.drinks)) throw new Error('config is missing sides, sections or drinks');
-      for (const s of c.sections) if (!c.sides[s.side]) throw new Error(`section "${s.id}" maps to unknown side "${s.side}"`);
-      lastConfig = {
-        sides: Object.fromEntries(Object.entries(c.sides).map(([id, s]) => [id, { label: s.label, header: s.header || s.label }])),
-        sections: c.sections.map(s => ({ id: s.id, label: s.label, seats: s.seats || '', side: s.side,
-          seat_list: Array.isArray(s.seat_list) ? s.seat_list.map(String) : [] })),
-        supplies: (sup.supplies || []).map(x => (typeof x === 'string' ? x : x.name)).filter(Boolean),
-        drinks: d.drinks.map(x => ({ name: x.name, quick: !!x.quick, aliases: x.aliases || [] })),
-        timezone: c.timezone || 'America/New_York',
-        hour_blocks: c.hour_blocks || [],
-        night_rollover_hour: c.night_rollover_hour ?? 5,
-        overdue_minutes: lastConfig?.overdue_minutes || 3,
-      };
+      const [c, d] = await Promise.all([
+        ServTek.rpc('st_floor'),
+        drinksCache || fetch('config/drinks.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { drinks: [] })).catch(() => ({ drinks: [] })),
+      ]);
+      drinksCache = d;
+      lastConfig = ServTek.normalizeFloor(c, d);
+      return lastConfig;
     } catch (e) {
-      console.error('[config]', e.message);
-      if (!lastConfig) throw new Error(`Couldn’t read the config files: ${e.message}`);
+      console.error('[floor]', e.message);
+      if (!lastConfig) throw new Error(`Couldn’t read the floor setup: ${e.message}`);
     }
     return lastConfig;
   };
-  // Re-reads the config files every 2 minutes; calls onChange when they changed.
+  // Re-reads the floor every 2 minutes; calls onChange when they changed.
   ServTek.watchConfig = function (onChange) {
     let sig = JSON.stringify(lastConfig);
     setInterval(async () => {

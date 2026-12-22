@@ -1,6 +1,6 @@
 # ServTek
 
-Staff-only floor-service app. No guest screens and no guest data. Three request flows:
+**ServTek by SiR Tek.** Staff-only floor-service app. No guest screens and no guest data. Three request flows:
 
 - **Busser → bartender:** the busser picks WINDOW SIDE or BATHROOM SIDE and types or speaks the drink; it shows on that side's bar iPad.
 - **Bartender → busser:** the bartender taps supplies (ice, oranges, Prosecco, …) with **+ / −** counts, or types/speaks something else; it shows on the busser's screen, labeled by side.
@@ -8,15 +8,28 @@ Staff-only floor-service app. No guest screens and no guest data. Three request 
 
 Every screen can mark what it sent or received as DONE. The manager sees every flow live, can check anything off or nudge it, and can send to the bartender, busser or host from the **send** tab without switching dashboards. Managers can still open any individual dashboard from Settings.
 
-**How it runs:** the screens are a web app on **GitHub Pages**; data, logins and live updates are in **Supabase**. Staff open the GitHub Pages address in Safari and use **Share → Add to Home Screen**.
+**How it runs:** the screens are a web app on **GitHub Pages**; data, logins and live updates are in **Supabase**. Staff open their restaurant's link in Safari and use **Share → Add to Home Screen**.
+
+## Restaurants
+
+One Supabase project runs every restaurant. Each person, request, floor setup and wi-fi network belongs to one restaurant, and every database function only reads and changes the logged-in person's restaurant, so a restaurant never sees another's staff, requests or reports.
+
+- Restaurants now: **Milly's** (code `millys`, the pilot), **Ray's** (code `rays`, no staff yet) and the **demo** (code `demo`).
+- **Linking a device:** open `https://sirtek-repair.github.io/servtek/index.html?r=millys` (or `?r=rays`) and add it to the home screen. A device without a link asks for the restaurant code once and remembers it. PINs only need to be unique within a restaurant.
+- **Adding a restaurant (owner):** the owner (the first manager ever created) has **admin → restaurants**, which lists every restaurant (staff, who's on now, requests and average time over 7 days, the device link) and adds a restaurant with its code, name, time zone and first manager. The same form adds the first manager of an empty restaurant such as Ray's. Or in the SQL Editor:
+  ```sql
+  insert into st_restaurants (code, name, floor) values ('newplace', 'New Place', st_default_floor());
+  select st_bootstrap_manager('newplace', 'Manager Name', '1234');
+  ```
+- **Floor setup:** each restaurant's manager sets bar sides, sections and their tables / seats, bartender supplies, time zone and when a night ends in **admin → floor**. A new restaurant starts with one bar side and two sections.
 
 ## One-time setup
 
 1. **Create a Supabase project** for ServTek (separate from other apps).
 2. **Load the database:** Supabase → SQL Editor → New query → paste all of [`supabase/schema.sql`](supabase/schema.sql) → Run. **Run it again after every ServTek update that changes this file**; it upgrades the database in place and keeps all data.
-3. **Create the first manager** in the same SQL Editor (your name and a 4–8 digit PIN):
+3. **Create the first manager** in the same SQL Editor (restaurant code, your name and a 4–8 digit PIN). The first manager ever created is the owner:
    ```sql
-   select st_bootstrap_manager('Your Name', '123456');
+   select st_bootstrap_manager('millys', 'Your Name', '123456');
    ```
 4. **Connect the app to Supabase:** edit [`public/supabase-config.js`](public/supabase-config.js) and fill in the project **URL** and **anon (public) key** from Supabase → Project Settings → API. Never put the `service_role` key there.
 5. **Turn on GitHub Pages:** repo → Settings → Pages → Source: **GitHub Actions**. Every push to `main` publishes the app to `https://<owner>.github.io/servtek/`.
@@ -24,7 +37,7 @@ Every screen can mark what it sent or received as DONE. The manager sees every f
 
 ## Logins and dashboards
 
-- Everyone logs in with **just a PIN**, so every PIN must be different (the Staff tab refuses a PIN that's taken). PINs are 4–8 digits.
+- Everyone logs in with **just a PIN** on their restaurant's devices, so every PIN must be different within a restaurant (the Staff tab refuses a PIN that's taken). PINs are 4–8 digits.
 - Each person has **dashboard toggles**: busser, runner, host, bartender, manager. Manager access opens every dashboard. Someone with more than one dashboard picks one after logging in and can switch from the **dashboards** button in the header. A bar iPad asks which side it is.
 - 20 wrong PINs within 5 minutes pause logins from that network for 5 minutes.
 
@@ -32,13 +45,12 @@ Every screen can mark what it sent or received as DONE. The manager sees every f
 
 | What | Where |
 |---|---|
-| Section → side mapping, side names, **table/seat lists** (`seat_list`), hour blocks, timezone | [`public/config/servtek.config.json`](public/config/servtek.config.json) (edit on GitHub, Commit; live within a few minutes) |
-| Bartender supply buttons | [`public/config/supplies.json`](public/config/supplies.json) |
+| Bar sides, sections, **tables / seats**, bartender supplies, time zone, when a night ends | Manager → admin → **floor** (per restaurant; every screen updates within 2 minutes) |
 | Drink names used to fix misheard/misspelled drinks (not shown on screen) | [`public/config/drinks.json`](public/config/drinks.json) |
 | Overdue time (3 min) | Supabase → Table Editor → `st_settings` → `overdue_minutes` |
 | Staff, PINs, dashboard access | Manager → Staff tab |
 
-Current mapping: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and BAR → BATHROOM SIDE. Seats: T1–T10, B1–B12, WB1–WB2, outdoor tables 1–4 (to confirm). Window tables have no seat list yet; add one to `seat_list` in the config.
+Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and BAR → BATHROOM SIDE. Seats: T1–T10, B1–B12, window tables 1–4, WB1–WB2, outdoor tables 1–4.
 
 ## How it works
 
@@ -52,12 +64,12 @@ Current mapping: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES a
 
 ```
 public/                 the web app (published to GitHub Pages)
-  index.html            PIN login + dashboard picker
+  index.html            restaurant code (once per device) + PIN login + dashboard picker
   busser.html           bar supply requests (both sides) + send drinks to a bar side
   runner.html           section + table/seat + request → host, or log it (I’ll handle it)
   bar.html              bartender iPad: drink queue (one per side) + supplies to the busser
   host.html             runner requests: DISPATCH, DONE
-  manager.html          live (all flows, nudge), send, report + CSV, requests, settings (my pin, dashboards, staff)
+  manager.html          live (all flows, nudge), send, admin (report + CSV, requests, staff, floor, wi-fi, restaurants), settings
   entry.html            old address; forwards to the right screen
   config/               editable config files
   js/                   screen code; compose.js = type-or-speak box; reports.js = report math; match.js = drink matching; speech.js = MIC
@@ -78,8 +90,8 @@ PGTEST_URL=postgres://.../postgres npm test
 
 ## Demo account
 
-PIN **demo** (or tap **try the demo** on the login screen). It opens every dashboard, but only sees requests sent from the demo account: no real requests, staff, reports or wi-fi. It can't change staff, PINs or the wi-fi. To turn it off, run in the SQL Editor: `update st_staff set active = false where is_demo;`
+PIN **demo** (or tap **try the demo** on the login screen). It lives in its own demo restaurant (a copy of Milly's floor), so it opens every dashboard but never sees a real restaurant's requests, staff, reports or wi-fi. It can't change staff, PINs or the wi-fi. To turn it off, run in the SQL Editor: `update st_staff set active = false where is_demo;`
 
 ## Guest wi-fi
 
-A manager saves the guest network in **admin → wi-fi** (only managers can change it). Every screen then has a **wi-fi** button that shows guests a QR code; scanning it with the phone camera joins the network (iPhone and Android).
+Each restaurant's manager saves its guest network in **admin → wi-fi** (only managers can change it). Every screen then has a **wi-fi** button that shows guests a QR code; scanning it with the phone camera joins the network (iPhone and Android).

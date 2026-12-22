@@ -23,7 +23,7 @@ async function boot() {
   await db.query(fs.readFileSync(path.join(__dirname, '..', 'supabase', 'schema.sql'), 'utf8'));
   // Supabase grants table privileges to anon by default; row-level security must still block them.
   await db.query('grant all on all tables in schema public to anon, authenticated');
-  await db.query(`select st_bootstrap_manager('Manager One', '999999')`);
+  await db.query(`select st_bootstrap_manager('millys', 'Manager One', '999999')`);
 
   const { app, pool } = createApp(dbUrl(name));
   const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
@@ -35,8 +35,9 @@ async function boot() {
     return { status: res.status, body, code: body && (body.hint || body.error) };
   }
   // PIN-only login. Test staff PINs: manager 999999, busser1 1111, runner1 2222, host1 3333, barw 4444, barl 5555.
-  async function login(pin, side) {
-    const r = await rpc('st_login', { p_pin: pin, p_side: side || null });
+  // Logins are at Milly's unless another restaurant code is given.
+  async function login(pin, side, restaurant = 'millys') {
+    const r = await rpc('st_login', { p_restaurant: restaurant, p_pin: pin, p_side: side || null });
     if (r.status !== 200 || r.body.error) throw new Error(`login ${pin}: ${JSON.stringify(r.body)}`);
     const token = r.body.token;
     const who = { token, user: r.body.user, call: (fn, args = {}) => rpc(fn, { p_token: token, ...args }) };

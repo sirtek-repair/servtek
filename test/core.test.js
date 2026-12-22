@@ -244,23 +244,25 @@ test('staff guard rails: dashboards, unique PINs, 4–8 digit PINs, own manager 
 
 test('PIN-only login rules and table lockdown', async () => {
   assert.equal((await env.rpc('st_queue', { p_token: 'nope' })).code, 'ST401');
-  assert.equal((await env.rpc('st_login', { p_pin: '4444', p_side: null })).code, 'ST_SIDE');
-  assert.equal((await env.rpc('st_login', { p_pin: '4444', p_side: 'window' })).body.user.display_name, 'barw');
-  const bad = await env.rpc('st_login', { p_pin: '0000', p_side: null });
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4444', p_side: null })).code, 'ST_SIDE');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4444', p_side: 'window' })).body.user.display_name, 'barw');
+  const bad = await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '0000', p_side: null });
   assert.equal(bad.code, 'ST401'); assert.equal(bad.body.message, 'Wrong PIN');
   assert.equal((await busser.call('st_requests_between', { p_from: '2026-01-01T00:00:00Z', p_to: '2026-01-02T00:00:00Z' })).code, 'ST403');
-  assert.equal((await env.rpc('st_bootstrap_manager', { p_display_name: 'x', p_pin: '123456' })).status, 401, 'setup function not callable by devices');
+  assert.equal((await env.rpc('st_bootstrap_manager', { p_restaurant: 'rays', p_display_name: 'x', p_pin: '123456' })).status, 401, 'setup function not callable by devices');
   await env.db.query('begin; set local role anon');
   const rows = await env.db.query('select * from st_requests');
   const staff = await env.db.query('select * from st_staff');
   const settings = await env.db.query('select * from st_settings');
+  const rests = await env.db.query('select * from st_restaurants');
   await assert.rejects(env.db.query(`insert into st_requests (section, side, item_type, item_text, created_by) values ('a','b','drink','x',1)`));
   await env.db.query('rollback');
   assert.equal(rows.rowCount, 0); assert.equal(staff.rowCount, 0); assert.equal(settings.rowCount, 0, 'PIN secret not readable');
+  assert.equal(rests.rowCount, 0, 'restaurants (wi-fi passwords) not readable');
 });
 
 test('people added before PIN-only login still get in with their old PIN', async () => {
-  await env.db.query(`insert into st_staff (display_name, role, dashboards, pin_hash) values ('Legacy', 'busser', '{busser}', extensions.crypt('6060', extensions.gen_salt('bf')))`);
+  await env.db.query(`insert into st_staff (display_name, role, dashboards, pin_hash, restaurant_id) values ('Legacy', 'busser', '{busser}', extensions.crypt('6060', extensions.gen_salt('bf')), (select id from st_restaurants where code = 'millys'))`);
   const s = await env.login('6060');
   assert.equal(s.user.display_name, 'Legacy'); assert.equal(s.user.role, 'busser');
   const { rows } = await env.db.query(`select pin_key from st_staff where display_name = 'Legacy'`);
@@ -273,10 +275,10 @@ test('logout ends the session; 20 wrong PINs in 5 minutes pause logins', async (
   await s.call('st_logout');
   assert.equal((await s.call('st_queue')).code, 'ST401');
   await env.db.query('delete from st_login_failures');
-  for (let i = 0; i < 20; i++) await env.rpc('st_login', { p_pin: '0000', p_side: null });
-  assert.equal((await env.rpc('st_login', { p_pin: '3333', p_side: null })).code, 'ST429');
+  for (let i = 0; i < 20; i++) await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '0000', p_side: null });
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '3333', p_side: null })).code, 'ST429');
   await env.db.query(`update st_login_failures set failed_at = now() - interval '6 minutes'`);
-  assert.equal((await env.rpc('st_login', { p_pin: '3333', p_side: null })).status, 200, 'works again after 5 minutes');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '3333', p_side: null })).status, 200, 'works again after 5 minutes');
 });
 
 test('anyone changes their own PIN (no current PIN needed); other devices are logged out; rules still apply', async () => {
@@ -288,7 +290,7 @@ test('anyone changes their own PIN (no current PIN needed); other devices are lo
   assert.equal((await a.call('st_change_pin', { p_new: '5050' })).body.ok, true);
   assert.equal((await a.call('st_queue')).status, 200, 'this device stays logged in');
   assert.equal((await b.call('st_queue')).code, 'ST401', 'other devices logged out');
-  assert.equal((await env.rpc('st_login', { p_pin: '4040', p_side: null })).code, 'ST401');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4040', p_side: null })).code, 'ST401');
   assert.equal((await env.login('5050')).user.display_name, 'Pat');
   assert.equal((await env.rpc('st_change_pin', { p_token: 'nope', p_new: '6161' })).code, 'ST401', 'must be logged in');
   const m = await env.login('999999');
@@ -352,7 +354,7 @@ test('non-managers cannot see staff, change anyone’s access (their own include
 });
 
 test('demo account (PIN "demo"): every dashboard, but only demo data — and real staff never see demo data', async () => {
-  const demo = await env.login('Demo');
+  const demo = await env.login('Demo', null, 'demo');
   assert.equal(demo.user.demo, true);
   assert.deepEqual(demo.user.dashboards, ['busser', 'runner', 'host', 'bartender', 'manager']);
   await demo.call('st_switch', { p_role: 'manager', p_side: null });
@@ -422,4 +424,106 @@ test('runner logs a request they handle themselves: tracked, not sent to the hos
   const from = new Date(Date.now() - 3600e3).toISOString(), to = new Date(Date.now() + 60e3).toISOString();
   const row = (await env.mgr.call('st_requests_between', { p_from: from, p_to: to })).body.find(x => x.id === r.id);
   assert.equal(row.created_by_role, 'runner'); assert.equal(row.completed_by_name, 'runner1');
+});
+
+// ---------- restaurants: one database, each restaurant sees only its own ----------
+test('restaurants: Milly’s and Ray’s never see or change each other’s staff, requests, reports, floor or wi-fi', async () => {
+  // the owner (first manager) adds Ray's first manager, with the SAME pin as a Milly's manager
+  const list = (await env.mgr.call('st_owner_create_restaurant', { p_code: 'rays', p_name: 'Ray’s', p_timezone: 'America/Chicago',
+    p_manager_name: 'Ray', p_manager_pin: '999999' })).body;
+  assert.ok(list.some(r => r.code === 'rays' && r.managers.includes('Ray')), 'owner sees Ray’s with its manager');
+  assert.equal((await env.mgr.call('st_owner_create_restaurant', { p_code: 'rays', p_name: '', p_timezone: '',
+    p_manager_name: 'Again', p_manager_pin: '1234' })).code, 'ST409', 'only the first manager is added this way');
+  const ray = await env.login('999999', null, 'rays');
+  assert.equal(ray.user.restaurant.code, 'rays'); assert.equal(ray.user.display_name, 'Ray'); assert.equal(ray.user.owner, false);
+  assert.equal((await env.login('999999')).user.display_name, 'Manager One', 'same pin at Milly’s is still Milly’s manager');
+  assert.equal((await ray.call('st_owner_restaurants')).code, 'ST403', 'Ray’s manager isn’t the owner');
+  assert.equal((await ray.call('st_owner_create_restaurant', { p_code: 'x1', p_name: 'X', p_timezone: '', p_manager_name: 'a', p_manager_pin: '1234' })).code, 'ST403');
+  await ray.call('st_switch', { p_role: 'manager', p_side: null });
+
+  // Ray's own staff: a busser whose PIN 1111 is also Milly's busser1, and a bartender on Ray's one bar side
+  assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'raybus', p_dashboards: ['busser'], p_pin: '1111', p_active: true })).status, 200);
+  assert.equal((await ray.call('st_staff_save', { p_id: null, p_display_name: 'raybar', p_dashboards: ['bartender'], p_pin: '8181', p_active: true })).status, 200);
+  const rayBus = await env.login('1111', null, 'rays'), rayBar = await env.login('8181', 'bar', 'rays');
+  assert.equal(rayBus.user.display_name, 'raybus');
+  assert.equal((await env.login('1111')).user.display_name, 'busser1');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'rays', p_pin: '4444', p_side: 'window' })).code, 'ST401', 'Milly’s pins don’t work at Ray’s');
+  assert.equal((await env.rpc('st_login', { p_restaurant: 'nope', p_pin: '1111', p_side: null })).code, 'ST404');
+
+  // staff lists
+  const rs = (await ray.call('st_staff_list')).body.map(p => p.display_name).sort();
+  assert.deepEqual(rs, ['Ray', 'raybar', 'raybus']);
+  assert.ok(!(await env.mgr.call('st_staff_list')).body.some(p => p.display_name.startsWith('ray') || p.display_name === 'Ray'));
+  const millyBusser = (await env.mgr.call('st_staff_list')).body.find(p => p.display_name === 'busser1');
+  assert.equal((await ray.call('st_staff_save', { p_id: millyBusser.id, p_display_name: 'hacked', p_dashboards: ['busser'], p_pin: null, p_active: false })).code, 'ST404',
+    'Ray’s manager can’t edit Milly’s staff');
+
+  // requests: each side sends one; neither queue shows the other's
+  const busserM = await env.login('1111'), barLM = await env.login('5555', 'left');
+  const millyDrink = (await drink(busserM, 'left', 'Milly Spritz')).body.request;
+  const rayDrink = (await drink(rayBus, 'bar', 'Ray Rum')).body.request;
+  assert.equal(rayDrink.restaurant_id === millyDrink.restaurant_id, false);
+  const idsOf = async w => (await w.call('st_queue')).body.requests.map(r => r.id);
+  assert.ok((await idsOf(rayBar)).includes(rayDrink.id) && !(await idsOf(rayBar)).includes(millyDrink.id));
+  assert.ok(!(await idsOf(barLM)).includes(rayDrink.id), 'Milly’s bar never gets Ray’s drinks');
+  assert.ok(!(await idsOf(env.mgr)).includes(rayDrink.id) && !(await idsOf(ray)).includes(millyDrink.id));
+  const rq = (await ray.call('st_queue')).body;
+  assert.ok(!JSON.stringify(rq.on_duty).includes('busser1') && !JSON.stringify(rq.bartenders).includes('barl'), 'no Milly’s names at Ray’s');
+  assert.deepEqual(rq.bartenders, { bar: ['raybar'] });
+  // actions on the other restaurant's request: not found
+  for (const fn of ['st_complete', 'st_nudge', 'st_cancel']) {
+    assert.equal((await ray.call(fn, { p_id: millyDrink.id })).code, 'ST404', `${fn} across restaurants`);
+  }
+  assert.equal((await ray.call('st_set_visit_check', { p_id: millyDrink.id, p_answer: 'yes' })).code, 'ST404');
+  // same client key in both restaurants is two different requests, not a "duplicate"
+  const k = 'shared-key-' + Date.now();
+  const a1 = await rayBus.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: 'bar', p_item_type: 'drink', p_item_text: 'A', p_client_key: k });
+  const a2 = await busserM.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: 'left', p_item_type: 'drink', p_item_text: 'B', p_client_key: k + 'm' });
+  assert.equal(a1.body.duplicate, false); assert.equal(a2.body.duplicate, false);
+  // reports
+  const from = new Date(Date.now() - 3600e3).toISOString(), to = new Date(Date.now() + 3600e3).toISOString();
+  const rr = (await ray.call('st_requests_between', { p_from: from, p_to: to })).body;
+  const mr = (await env.mgr.call('st_requests_between', { p_from: from, p_to: to })).body;
+  assert.ok(rr.length && rr.every(r => r.restaurant_id === rayDrink.restaurant_id), 'Ray’s report: Ray’s rows only');
+  assert.ok(mr.every(r => r.restaurant_id === millyDrink.restaurant_id), 'Milly’s report: Milly’s rows only');
+  assert.equal((await rayBar.call('st_complete', { p_id: rayDrink.id })).status, 200);
+
+  // floor: Ray's starts with one bar side in its own time zone; Milly's keeps window + bathroom side
+  const rf = (await ray.call('st_floor')).body, mf = (await env.mgr.call('st_floor')).body;
+  assert.deepEqual(Object.keys(rf.sides), ['bar']); assert.equal(rf.timezone, 'America/Chicago'); assert.equal(rf.restaurant.name, 'Ray’s');
+  assert.deepEqual(Object.keys(mf.sides).sort(), ['left', 'window']);
+  assert.ok(mf.sections.some(s => s.id === 'window_tables' && s.seat_list.join() === '1,2,3,4'));
+  rf.supplies = ['Limes', 'Ice'];
+  rf.sections.push({ id: 'patio', label: 'PATIO', side: 'bar', seats: 'P1–P3', seat_list: ['P1', 'P2', 'P3'] });
+  const saved = (await ray.call('st_floor_save', { p_floor: rf })).body;
+  assert.deepEqual(saved.supplies, ['Limes', 'Ice']); assert.ok(saved.sections.some(s => s.id === 'patio'));
+  assert.notDeepEqual((await env.mgr.call('st_floor')).body.supplies, ['Limes', 'Ice'], 'Milly’s floor untouched');
+  assert.deepEqual((await rayBar.call('st_floor')).body.supplies, ['Limes', 'Ice'], 'Ray’s bartender sees the new supplies');
+  assert.equal((await rayBar.call('st_floor_save', { p_floor: rf })).code, 'ST403', 'only managers change the floor');
+  // floor checks
+  const bad = async (f, why) => assert.equal((await ray.call('st_floor_save', { p_floor: { ...rf, ...f } })).code, 'ST400', why);
+  await bad({ sides: {} }, 'needs a side');
+  await bad({ sections: [] }, 'needs a section');
+  await bad({ sections: [{ id: 'a', label: 'A', side: 'ghost', seat_list: [] }] }, 'section on a missing side');
+  await bad({ sections: [{ id: 'a', label: 'A', side: 'bar' }, { id: 'a', label: 'B', side: 'bar' }] }, 'duplicate section id');
+  await bad({ timezone: 'Mars/Base' }, 'bad time zone');
+  await bad({ night_rollover_hour: 20 }, 'night start out of range');
+
+  // wi-fi is per restaurant
+  await ray.call('st_wifi_save', { p_ssid: 'RaysGuest', p_password: 'rays-pw', p_security: 'WPA' });
+  assert.equal((await rayBus.call('st_wifi')).body.ssid, 'RaysGuest');
+  assert.notEqual((await busserM.call('st_wifi')).body.ssid, 'RaysGuest');
+
+  // before login, a device linking to a restaurant learns only its name and bar sides
+  const pub = (await env.rpc('st_restaurant_public', { p_code: 'RAYS ' })).body;
+  assert.deepEqual(Object.keys(pub).sort(), ['code', 'name', 'sides']);
+  assert.equal((await env.rpc('st_restaurant_public', { p_code: 'nope' })).body.error, 'ST404');
+});
+
+test('setup: the first manager of a new restaurant comes from st_bootstrap_manager in the SQL editor, once', async () => {
+  await env.db.query(`insert into st_restaurants (code, name, floor) values ('third', 'Third', st_default_floor())`);
+  assert.match((await env.db.query(`select st_bootstrap_manager('third', 'Tess', '6060') as m`)).rows[0].m, /Manager created/);
+  await assert.rejects(env.db.query(`select st_bootstrap_manager('third', 'Again', '6061')`), /already has staff/);
+  const t = await env.login('6060', null, 'third');
+  assert.equal(t.user.owner, false, 'only the very first manager is the owner');
 });
