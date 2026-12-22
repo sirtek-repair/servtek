@@ -300,7 +300,7 @@
     async publicKey() {
       let k = await ServTek.rpc('st_push_public_key', {}, { auth: false });
       if (!k) { // first phone ever: the push function makes the keys
-        const r = await fetch(`${SB.url.replace(/\/$/, '')}/functions/v1/push`, { method: 'POST',
+        const r = await fetch(`${SB.url.replace(/\/$/, '')}/functions/v1/${SB.pushFunction || 'push'}`, { method: 'POST',
           headers: { apikey: SB.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ init: true }) });
         k = (await r.json().catch(() => ({}))).public_key;
       }

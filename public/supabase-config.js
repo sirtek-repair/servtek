@@ -3,4 +3,6 @@
 window.SERVTEK_SUPABASE = {
   url: 'https://lnokyqzdncnvqpuvotpt.supabase.co',
   anonKey: 'sb_publishable_bf7VrCtqORXmjO0wMVSkFw_m9IOvxDF',
+  // The name Supabase gave the phone-alerts Edge Function (supabase/functions/push).
+  pushFunction: 'super-responder',
 };
