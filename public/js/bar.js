@@ -21,9 +21,8 @@
         ${n ? `<span class="qty">×${n}</span><span class="minus" role="button" tabindex="0" data-step="${ServTek.esc(name)}" data-d="-1" aria-label="one less">−</span>` : ''}
       </button>`;
     }).join('');
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
     $('send-sup').disabled = !connected || sending;
-    $('send-sup').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : total ? `Send To Busser (${total})!` : 'Send To Busser!';
+    $('send-sup').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : 'Send To Busser!';
   }
   function render() {
     if (!snap || !config) return;
