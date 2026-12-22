@@ -527,3 +527,33 @@ test('setup: the first manager of a new restaurant comes from st_bootstrap_manag
   const t = await env.login('6060', null, 'third');
   assert.equal(t.user.owner, false, 'only the very first manager is the owner');
 });
+
+test('host → runner: the host asks for side plates, a runner takes it ("on my way") and brings it; nobody else sees it', async () => {
+  const send = (who, extra = {}) => who.call('st_create_request', { p_target: 'run', p_section: null, p_seat: null, p_side: null,
+    p_item_type: 'plates', p_item_text: '4 side plates', p_client_key: 'run-' + Math.random(), ...extra });
+  const r = (await send(host)).body.request;
+  assert.equal(r.target_role, 'run'); assert.equal(r.side, null); assert.equal(r.item_type, 'plates');
+  assert.equal((await send(host, { p_item_type: 'boxes', p_item_text: '2 boxes', p_transcript_raw: 'two boxes' })).status, 200, 'spoken text is kept');
+  assert.equal((await send(runner)).code, 'ST403', 'runners don’t send these');
+  assert.equal((await send(busser)).code, 'ST403');
+  assert.ok(ids(await queue(runner)).includes(r.id), 'runners see it');
+  assert.ok(ids(await queue(host)).includes(r.id), 'host sees what they sent');
+  assert.ok(!ids(await queue(busser)).includes(r.id) && !ids(await queue(barW)).includes(r.id), 'bar and busser don’t');
+  assert.ok(ids(await queue(env.mgr)).includes(r.id), 'manager sees every flow');
+  assert.equal((await host.call('st_dispatch', { p_id: r.id })).code, 'ST403', 'the host doesn’t take their own request');
+  const taken = (await runner.call('st_dispatch', { p_id: r.id })).body.request;
+  assert.ok(taken.dispatched_at); assert.equal(taken.dispatched_by_name, 'runner1');
+  assert.equal((await queue(host)).requests.find(x => x.id === r.id).dispatched_by_name, 'runner1', 'host sees who is on the way');
+  // runners can't dispatch runner → host requests
+  const toH = (await toHost(runner, 'tables', 'T2', 'left', 'Check')).body.request;
+  assert.equal((await runner.call('st_dispatch', { p_id: toH.id })).code, 'ST403');
+  await host.call('st_complete', { p_id: toH.id });
+  assert.equal((await busser.call('st_complete', { p_id: r.id })).code, 'ST403');
+  assert.equal((await runner.call('st_complete', { p_id: r.id })).status, 200, 'runner taps done when it’s at the host stand');
+  const from = new Date(Date.now() - 600e3).toISOString(), to = new Date(Date.now() + 600e3).toISOString();
+  const row = (await env.mgr.call('st_requests_between', { p_from: from, p_to: to })).body.find(x => x.id === r.id);
+  assert.equal(row.created_by_role, 'host'); assert.equal(row.status, 'done');
+  // the host can also close one (e.g. grabbed it themselves)
+  const two = (await queue(host)).requests.find(x => x.item_text === '2 boxes');
+  assert.equal((await host.call('st_complete', { p_id: two.id })).status, 200);
+});

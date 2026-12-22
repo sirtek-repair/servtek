@@ -3,6 +3,8 @@
 // then one of two buttons:
 //   send to host — needs a server: the host gets it, DISPATCH then DONE
 //   log it       — the runner handles it: only tracked (reports), nobody alerted; the runner taps DONE
+// "bring to host" (top): what the host needs brought to the host stand (condiments, side plates, boxes, …).
+//   Any runner taps "on my way" (the host sees who), brings it and taps done.
 (function () {
   const $ = id => document.getElementById(id);
   let config = null, connected = false, sending = false, section = null, seat = null, snap = null, presetType = null;
@@ -28,10 +30,32 @@
     $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'needs a server<small>send to host</small>';
     $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll handle it<small>log it</small>';
   }
+  let me = null, seenRuns = null;
+  const runs = () => snap.requests.filter(r => r.target_role === 'run');
+  const mine = () => snap.requests.filter(r => r.target_role !== 'run');
+  function renderRuns() {
+    if (!snap) return;
+    const rr = runs(), open = rr.filter(r => !r.dispatched_at).length;
+    $('runs-wrap').classList.toggle('hidden', !rr.length);
+    $('run-counts').textContent = rr.length ? `· ${open ? `${open} waiting` : 'all on the way'}` : '';
+    $('runs').innerHTML = rr.map(r => ServTek.rowHtml(r, { dispatch: true, dispatchLabel: 'on my way', done: true, connected })).join('');
+    // something new from the host: say so (and buzz phones that can)
+    const ids = new Set(rr.map(r => r.id));
+    if (seenRuns) {
+      const fresh = rr.filter(r => !seenRuns.has(r.id));
+      if (fresh.length) {
+        flashMsg('info', `host needs: ${fresh.map(r => ServTek.esc(r.item_text)).join(', ')}`, null, 5000);
+        try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+      }
+    }
+    seenRuns = ids;
+  }
   function renderMine() {
     if (!snap) return;
-    $('mine').innerHTML = snap.requests.map(r => ServTek.rowHtml({ ...r, created_by_name: null }, { connected })).join('');
-    $('mine-empty').classList.toggle('hidden', snap.requests.length > 0);
+    renderRuns();
+    const list = mine();
+    $('mine').innerHTML = list.map(r => ServTek.rowHtml({ ...r, created_by_name: null }, { connected })).join('');
+    $('mine-empty').classList.toggle('hidden', list.length > 0);
   }
   const enriched = r => ({ ...r, section_label: sec()?.label });
 
@@ -94,9 +118,14 @@
   $('log').addEventListener('click', () => go('runner'));
   ServTek.bindActions($('mine'), { isConnected: () => connected, onFlash: flash,
     onChange: id => { snap.requests = snap.requests.filter(r => r.id !== id); renderMine(); } });
+  ServTek.bindActions($('runs'), { isConnected: () => connected, onFlash: flash, onChange: (id, what, req) => {
+    if (what === 'dispatched' && req) { const r = snap.requests.find(x => x.id === id); if (r) Object.assign(r, req); }
+    else snap.requests = snap.requests.filter(r => r.id !== id);
+    renderMine();
+  } });
 
   (async function init() {
-    const me = await ServTek.requirePage('runner');
+    me = await ServTek.requirePage('runner');
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
     render();

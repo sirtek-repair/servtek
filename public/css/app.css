@@ -321,3 +321,7 @@ body.runner .presets { margin-top: 10px; }
 .rest-stats b { color: var(--text); }
 .rest-card a { color: var(--accent); word-break: break-all; }
 .staff-form select { padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: #000; color: var(--text); min-width: 0; }
+/* host → runner */
+.runs-wrap { margin-bottom: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.host-ask-label { margin-top: 26px; }
+.host-ask .textrow { margin-top: 10px; }

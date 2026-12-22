@@ -305,7 +305,8 @@
   ServTek.itemLabel = r => ((r.target_role === 'busser' || (r.quantity || 1) > 1) ? `${r.quantity || 1} × ` : '') + r.item_text;
   // Where it is for: section + seat for runner requests, the bar side otherwise.
   ServTek.where = r => {
-    if (r.target_role === 'host' || r.target_role === 'runner') {
+    if (r.target_role === 'run' && !r.section) return 'to host stand';
+    if (r.target_role === 'host' || r.target_role === 'runner' || r.target_role === 'run') {
       const sec = r.section_label || r.section || '';
       if (!r.seat) return sec;
       return /^\d+$/.test(r.seat) ? `${sec} ${r.seat}` : `${sec} · ${r.seat}`;
@@ -313,11 +314,13 @@
     if (r.target_role === 'busser' && !r.side) return 'bar';
     return r.side_label || r.side || '';
   };
-  ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser', runner: 'runner handled' };
+  ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser', runner: 'runner handled', run: 'host → runner' };
+  // Which dashboard a request is waiting on (nudges flash there).
+  ServTek.TARGET_SCREEN = { bartender: 'bartender', host: 'host', busser: 'busser', runner: 'runner', run: 'runner' };
 
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
-  ServTek.rowHtml = (r, { done = true, dispatch = false, nudge = false, meta = '', connected = true, pending = false, flow = false } = {}) => {
-    const lateOk = !(r.target_role === 'host' && r.dispatched_at);
+  ServTek.rowHtml = (r, { done = true, dispatch = false, dispatchLabel = 'dispatch', nudge = false, meta = '', connected = true, pending = false, flow = false } = {}) => {
+    const lateOk = !((r.target_role === 'host' || r.target_role === 'run') && r.dispatched_at);
     const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
     const dis = connected && !pending ? '' : 'disabled';
     const parts = [flow && `<span class="flow">${ServTek.esc(ServTek.FLOW_LABEL[r.target_role] || '')}</span>`,
@@ -325,6 +328,7 @@
       r.covering && `<span class="tag cover">covering</span>`,
       r.created_by_name && `<span>from ${ServTek.esc(r.created_by_name)}</span>`,
       r.target_role === 'host' && r.dispatched_at && `<span class="tag sent">dispatched</span>`,
+      r.target_role === 'run' && r.dispatched_at && `<span class="tag sent">on the way${r.dispatched_by_name ? ` · ${ServTek.esc(r.dispatched_by_name)}` : ''}</span>`,
       r.nudged_at && `<span class="tag nudge">nudged${r.nudge_count > 1 ? ` ×${r.nudge_count}` : ''}${r.nudged_by_name ? ` by ${ServTek.esc(r.nudged_by_name)}` : ''}</span>`,
       meta, `<span class="tag late">late</span>`].filter(Boolean).join('');
     const fresh = r.nudged_at && ServTek.ageMs(r.nudged_at) < 120000;
@@ -333,7 +337,7 @@
       <div class="time">${ServTek.elapsed(r.created_at)}</div>
       <div class="acts">
         ${nudge ? `<button type="button" class="act-nudge" data-nudge="${r.id}" ${dis}>nudge</button>` : ''}
-        ${dispatch && !r.dispatched_at ? `<button type="button" class="act-dispatch" data-dispatch="${r.id}" ${dis}>dispatch</button>` : ''}
+        ${dispatch && !r.dispatched_at ? `<button type="button" class="act-dispatch" data-dispatch="${r.id}" ${dis}>${ServTek.esc(dispatchLabel)}</button>` : ''}
         ${done ? `<button type="button" class="act-done" data-done="${r.id}" ${dis}>done</button>` : ''}
       </div></li>`;
   };
@@ -425,7 +429,7 @@
     const me = ServTek.me;
     if (!me || !me.role || me.role === 'manager') return;
     let seen = {}; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY)) || {}; } catch {}
-    const fresh = snap.requests.filter(r => r.nudged_at && r.target_role === me.role && seen[r.id] !== r.nudged_at
+    const fresh = snap.requests.filter(r => r.nudged_at && ServTek.TARGET_SCREEN[r.target_role] === me.role && seen[r.id] !== r.nudged_at
       && ServTek.ageMs(r.nudged_at) < 10 * 60000);
     let el = document.getElementById('nudge-banner');
     if (!fresh.length) { if (el && !el.dataset.ids) el.remove(); return; }

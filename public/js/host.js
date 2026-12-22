@@ -1,28 +1,77 @@
-// Host: requests from food runners only, oldest first.
-// DISPATCH records the time the host called a server over; DONE closes it.
-// Not dispatched after the overdue time → red, and it shows as escalated for the manager.
+// Host.
+//   runner requests: from food runners, oldest first. DISPATCH records the time the host called a server over; DONE closes it.
+//     Not dispatched after the overdue time → red, and it shows as escalated for the manager.
+//   need from a runner: when a server asks for condiments, side plates, boxes or anything else, the host sends it to the
+//     runners (quick hit, typed or spoken). A runner taps "on my way", brings it to the host stand and taps done; the host
+//     takes it to the table or hands it to the server (the host can also tap done).
 (function () {
   const $ = id => document.getElementById(id);
-  let snap = null, config = null, connected = false;
-  const flash = (html, ms = 4000) => { const el = $('flash'); el.className = 'flash bad'; el.innerHTML = `<span>${html}</span>`; setTimeout(() => el.classList.add('hidden'), ms); };
+  let snap = null, config = null, connected = false, sending = false, presetType = null;
+  const flash = (html, ms = 4000) => flashMsg('bad', html, null, ms);
+  const compose = createComposer('hreq', { onFlash: m => flashMsg('info', m, null, 3000) });
   const overdueMs = () => (config?.overdue_minutes || 3) * 60000;
   const isLate = r => !r.dispatched_at && ServTek.ageMs(r.created_at) > overdueMs();
+  const incoming = () => snap.requests.filter(r => r.target_role === 'host');
+  const runs = () => snap.requests.filter(r => r.target_role === 'run');
 
   function render() {
+    $('hsend').disabled = !connected || !!sending;
+    $('hsend').textContent = !connected ? 'not connected' : sending ? 'sending…' : 'send to runner';
     if (!snap || !config) return;
-    const rows = snap.requests;
+    const rows = incoming();
     const late = rows.filter(isLate).length, waiting = rows.filter(r => !r.dispatched_at).length;
     $('counts').innerHTML = rows.length ? `· ${waiting} to dispatch` + (late ? ` · <span class="late-txt">${late} late</span>` : '') : '';
     $('empty').classList.toggle('hidden', rows.length > 0);
     $('queue').innerHTML = rows.map(r => ServTek.rowHtml(r, { dispatch: true, done: true, connected })).join('');
+    const rr = runs(), waitingRun = rr.filter(r => !r.dispatched_at).length;
+    $('run-counts').textContent = rr.length ? `· ${waitingRun ? `${waitingRun} waiting for a runner` : 'all on the way'}` : '';
+    $('runs').innerHTML = rr.map(r => ServTek.rowHtml({ ...r, created_by_name: null }, { done: true, connected })).join('');
+    $('runs-empty').classList.toggle('hidden', rr.length > 0);
   }
-  setInterval(() => { if (snap) { const n = snap.requests.filter(isLate).length; if (!$('counts').innerHTML.includes(`${n} late`) && n) render(); } }, 1000);
+  setInterval(() => { if (snap) { const n = incoming().filter(isLate).length; if (!$('counts').innerHTML.includes(`${n} late`) && n) render(); } }, 1000);
 
-  ServTek.bindActions($('queue'), { isConnected: () => connected, onFlash: flash, onChange: (id, what, req) => {
-    if (what === 'dispatched' && req) { const r = snap.requests.find(x => x.id === id); if (r) { r.dispatched_at = req.dispatched_at; r.status = req.status; } }
+  const onChange = (id, what, req) => {
+    if (what === 'dispatched' && req) { const r = snap.requests.find(x => x.id === id); if (r) Object.assign(r, req); }
     else snap.requests = snap.requests.filter(r => r.id !== id);
     render();
-  } });
+  };
+  ServTek.bindActions($('queue'), { isConnected: () => connected, onFlash: flash, onChange });
+  ServTek.bindActions($('runs'), { isConnected: () => connected, onFlash: flash, onChange });
+
+  // quick hits fill in the request (the host can add a count or detail); the type is kept while the text starts with it
+  document.querySelector('.host-ask .presets').addEventListener('click', e => {
+    const b = e.target.closest('[data-fill]'); if (!b) return;
+    compose.stop(); $('hreq-text').value = b.dataset.fill + ' '; presetType = b.dataset.type; $('hreq-text').focus();
+    $('hreq-text').dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  $('hreq-text').addEventListener('input', () => {
+    const t = presetType && document.querySelector(`.host-ask [data-type="${presetType}"]`);
+    if (t && !$('hreq-text').value.trim().toLowerCase().startsWith(t.dataset.fill.toLowerCase())) presetType = null;
+  });
+  async function send() {
+    if (sending) return;
+    const text = compose.value();
+    if (!text) { flashMsg('info', 'type or say what’s needed, or tap a quick hit.', null, 2500); return; }
+    if (!connected) { flash('not sent — connection lost. wait for it to reconnect.'); return; }
+    compose.stop();
+    const payload = { p_target: 'run', p_section: null, p_seat: null, p_side: null, p_item_type: presetType || 'other',
+      p_item_text: text, p_quantity: 1, p_transcript_raw: compose.transcript() || null, p_client_key: ServTek.newKey() };
+    const attempt = async () => {
+      sending = true; render();
+      try {
+        const res = await ServTek.rpc('st_create_request', payload);
+        ServTek.notifyChanged();
+        presetType = null; compose.reset();
+        if (snap && !snap.requests.some(r => r.id === res.request.id)) snap.requests.push(res.request);
+        flashMsg('ok', `sent to runner: ${ServTek.esc(text)}`, { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
+      } catch (e) {
+        flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,
+          e.network ? { label: 'retry', run: () => { hideFlash(); attempt(); } } : null);
+      } finally { sending = false; render(); }
+    };
+    await attempt();
+  }
+  $('hsend').addEventListener('click', send);
 
   (async function init() {
     const me = await ServTek.requirePage('host');
@@ -31,7 +80,7 @@
     ServTek.watchConfig(c => { config = c; render(); });
     ServTek.connectLive({
       getConfig: () => config,
-      onStatus: c => { connected = c; ServTek.renderConnBanner(c, 'showing the last list loaded. dispatch and done are paused until it reconnects.'); render(); },
+      onStatus: c => { connected = c; ServTek.renderConnBanner(c, 'showing the last list loaded. sending, dispatch and done are paused until it reconnects.'); render(); },
       onSnapshot: s => { snap = s; render(); },
     });
   })().catch(e => flash(`couldn’t load: ${ServTek.esc(e.message)}`, 10000));

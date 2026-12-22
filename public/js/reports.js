@@ -1,8 +1,10 @@
 // Report math and CSV, run in the manager's browser on the rows
 // returned by st_requests_between. Works in the browser (window.ServTekReports) and in Node (tests).
 //   host dispatch = created_at → dispatched_at (runner → host requests)
+//   runner on the way = created_at → dispatched_at (host → runner requests; CSV only)
 //   time to done  = created_at → completed_at (every flow)
-// Flows (target_role): bartender = busser drink → bar, busser = bar supply → busser, host = runner → host.
+// Flows (target_role): bartender = busser drink → bar, busser = bar supply → busser, host = runner → host,
+// runner = runner handled it, run = host → runner (bring to the host stand).
 // A "night" is a service date: times before night_rollover_hour (5 a.m.) belong to the previous date.
 (function (root) {
   const fmts = {};
@@ -55,7 +57,8 @@
       .map(r => ({
         ...r, night, hour_block: hourBlockOf(r.created_at, c),
         section_label: sectionLabel[r.section] || r.section, side_label: r.side ? (c.sides[r.side]?.label || r.side) : 'bar (no side)',
-        host_response_sec: secs(r.created_at, r.dispatched_at), bartender_completion_sec: secs(r.created_at, r.completed_at),
+        host_response_sec: r.target_role === 'run' ? null : secs(r.created_at, r.dispatched_at),
+        runner_pickup_sec: r.target_role === 'run' ? secs(r.created_at, r.dispatched_at) : null, bartender_completion_sec: secs(r.created_at, r.completed_at),
       }));
   }
   function blockLabels(rows, c) {
@@ -76,7 +79,7 @@
     return keys.map(k => map.get(k));
   }
 
-  const FLOWS = { bartender: 'busser → bar', busser: 'bar → busser', host: 'runner → host', runner: 'runner handled' };
+  const FLOWS = { bartender: 'busser → bar', busser: 'bar → busser', host: 'runner → host', runner: 'runner handled', run: 'host → runner' };
   function report(nrows, c) {
     const flowOf = r => r.target_role || 'bartender';
     const withSection = nrows.filter(r => r.section);
@@ -106,12 +109,12 @@
     const header = ['id', 'night', 'hour_block', 'created_at_utc', 'created_local', 'flow', 'section', 'seat', 'side',
       'item_type', 'quantity', 'item_text', 'transcript_raw', 'created_by', 'created_by_role', 'dispatched_at_utc', 'dispatched_by',
       'completed_at_utc', 'completed_by', 'escalated_at_utc', 'cancelled_at_utc', 'cancelled_by', 'nudge_count', 'last_nudged_by', 'status',
-      'host_dispatch_min', 'time_to_done_min', 'server_visited_5min'];
+      'host_dispatch_min', 'runner_on_the_way_min', 'time_to_done_min', 'server_visited_5min'];
     return toCsv(header, nrowsAll.map(r => [
       r.id, r.night, r.hour_block, r.created_at, localTime(r.created_at, c), FLOWS[r.target_role || 'bartender'], r.section ? r.section_label : '', r.seat, r.side_label,
       r.item_type, r.quantity ?? 1, r.item_text, r.transcript_raw, r.created_by_name, r.created_by_role, r.dispatched_at, r.dispatched_by_name,
       r.completed_at, r.completed_by_name, r.escalated_at, r.cancelled_at, r.cancelled_by_name, r.nudge_count ?? 0, r.nudged_by_name, r.status,
-      minutesUp(r.host_response_sec), minutesUp(r.bartender_completion_sec), r.visit_check]));
+      minutesUp(r.host_response_sec), minutesUp(r.runner_pickup_sec), minutesUp(r.bartender_completion_sec), r.visit_check]));
   }
   function reportCsv(rep, night) {
     const header = ['night', 'group', 'value', 'count', 'dispatched', 'done', 'escalated',

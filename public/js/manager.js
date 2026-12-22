@@ -49,7 +49,7 @@
   }
 
   // ---------- live: every flow, with DONE (and DISPATCH for runner → host) ----------
-  const FLOWS = [['busser', 'bar → busser (supplies)'], ['bartender', 'busser → bar (drinks)'], ['host', 'runner → host'], ['runner', 'runner handling it themselves']];
+  const FLOWS = [['busser', 'bar → busser (supplies)'], ['bartender', 'busser → bar (drinks)'], ['host', 'runner → host'], ['runner', 'runner handling it themselves'], ['run', 'host → runner (bring to host stand)']];
   function renderLive() {
     if (!snap || !config) return;
     const late = snap.requests.filter(isLate);

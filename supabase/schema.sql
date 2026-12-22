@@ -137,15 +137,16 @@ create index if not exists st_requests_created on st_requests (created_at);
 --   target_role 'host'      : runner  → host (section requests)
 --   target_role 'busser'    : bartender → busser (bar supplies, with a quantity)
 --   target_role 'runner'    : runner logs a guest request and handles it themselves (tracked, nobody alerted)
+--   target_role 'run'       : host → runner: bring something to the host stand (condiments, side plates, boxes, …)
 alter table st_requests add column if not exists target_role text not null default 'bartender';
 alter table st_requests add column if not exists quantity integer not null default 1;
 alter table st_requests alter column section drop not null;
 alter table st_requests alter column side drop not null; -- supplies the manager sends to the busser are for the bar as a whole
 alter table st_requests drop constraint if exists st_requests_item_type_check;
 alter table st_requests add constraint st_requests_item_type_check
-  check (item_type in ('drink','food','napkins','utensils','check','other','supply'));
+  check (item_type in ('drink','food','napkins','utensils','check','other','supply','condiment','plates','boxes'));
 alter table st_requests drop constraint if exists st_requests_target_role_check;
-alter table st_requests add constraint st_requests_target_role_check check (target_role in ('bartender','host','busser','runner'));
+alter table st_requests add constraint st_requests_target_role_check check (target_role in ('bartender','host','busser','runner','run'));
 alter table st_requests drop constraint if exists st_requests_quantity_check;
 alter table st_requests add constraint st_requests_quantity_check check (quantity between 1 and 99);
 create index if not exists st_requests_target on st_requests (target_role, status);
@@ -217,7 +218,8 @@ create or replace function st_request_json(r st_requests) returns jsonb
 language sql stable security definer set search_path = public as $$
   select to_jsonb(r) - 'client_key' || jsonb_build_object(
     'created_by_name', (select display_name from st_staff where id = r.created_by),
-    'nudged_by_name', (select display_name from st_staff where id = r.nudged_by));
+    'nudged_by_name', (select display_name from st_staff where id = r.nudged_by),
+    'dispatched_by_name', (select display_name from st_staff where id = r.dispatched_by));
 $$;
 
 -- Escalate open requests past the overdue threshold with no DISPATCH or DONE.
@@ -366,8 +368,8 @@ end $$;
 -- Returns the same "snapshot" each screen renders, scoped to the caller's role:
 --   bartender: drinks for their side (+ sides with no bartender, flagged covering) and their side's supply requests
 --   busser:    every supply request from the bars + the drinks they sent
---   runner:    the requests they sent to the host
---   host:      requests sent to the host
+--   runner:    the requests they sent to the host or logged, + what the host needs brought (run)
+--   host:      requests sent to the host + what the host asked runners to bring
 --   manager:   everything
 create or replace function st_queue(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -396,9 +398,10 @@ begin
     select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e
       where e->>'target_role' = 'busser' or (e->>'created_by')::bigint = a.staff_id;
   elsif a.role = 'runner' then
-    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e where (e->>'created_by')::bigint = a.staff_id;
+    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e
+      where (e->>'created_by')::bigint = a.staff_id or e->>'target_role' = 'run';
   elsif a.role = 'host' then
-    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e where e->>'target_role' = 'host';
+    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e where e->>'target_role' in ('host', 'run');
   elsif a.role is distinct from 'manager' then
     reqs := '[]'; -- no dashboard picked yet: nothing
   end if;
@@ -416,14 +419,19 @@ drop function if exists st_create_request(text,text,text,text,text,text,int,text
 -- Busser → bartender (p_target 'bartender': a drink for one bar side, no section)
 -- Runner → host      (p_target 'host': a section request; p_side is that section's side, for reports)
 -- Runner, self       (p_target 'runner': same as host, but the runner handles it; only tracked)
+-- Host → runner      (p_target 'run': bring something to the host stand; no section or side needed)
 create or replace function st_create_request(p_token text, p_target text, p_section text, p_seat text, p_side text,
   p_item_type text, p_item_text text, p_quantity int default 1, p_transcript_raw text default null, p_client_key text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare a record; r st_requests; txt text := left(trim(coalesce(p_item_text, '')), 200); sec text := nullif(trim(coalesce(p_section, '')), '');
   seat_ text := nullif(trim(coalesce(p_seat, '')), '');
 begin
-  select * into a from st_auth(p_token, array['busser','runner','manager']);
-  if p_target = 'bartender' then
+  select * into a from st_auth(p_token, array['busser','runner','host','manager']);
+  if p_target = 'run' then
+    if a.role not in ('host','manager') then perform st_err('ST403', 'Only the host asks runners to bring things'); end if;
+    if p_item_type not in ('condiment','plates','boxes','napkins','utensils','food','drink','other') then perform st_err('ST400', 'Unknown item type'); end if;
+    if length(sec) > 40 or length(seat_) > 20 then perform st_err('ST400', 'Section or seat name is too long'); end if;
+  elsif p_target = 'bartender' then
     if a.role not in ('busser','manager') then perform st_err('ST403', 'Only the busser sends drinks to the bar'); end if;
     if p_item_type <> 'drink' then perform st_err('ST400', 'Requests to the bar are drinks'); end if;
     sec := null; seat_ := null;
@@ -436,7 +444,8 @@ begin
   else
     perform st_err('ST400', 'Unknown destination');
   end if;
-  if coalesce(trim(p_side), '') = '' or length(p_side) > 40 then perform st_err('ST400', 'Pick a side'); end if;
+  if p_target <> 'run' and (coalesce(trim(p_side), '') = '' or length(p_side) > 40) then perform st_err('ST400', 'Pick a side'); end if;
+  if length(p_side) > 40 then perform st_err('ST400', 'Side name is too long'); end if;
   if txt = '' then perform st_err('ST400', 'Item text is empty'); end if;
   if coalesce(p_quantity, 1) not between 1 and 99 then perform st_err('ST400', 'Quantity must be 1–99'); end if;
   if p_client_key is not null then
@@ -444,7 +453,7 @@ begin
     if found then return jsonb_build_object('request', st_request_json(r), 'duplicate', true); end if;
   end if;
   insert into st_requests (target_role, section, seat, side, item_type, item_text, quantity, transcript_raw, created_by, client_key, demo, restaurant_id)
-    values (p_target, sec, seat_, p_side, p_item_type, txt, coalesce(p_quantity, 1), left(p_transcript_raw, 1000), a.staff_id, left(p_client_key, 64), a.demo, a.rid)
+    values (p_target, sec, seat_, nullif(trim(coalesce(p_side, '')), ''), p_item_type, txt, coalesce(p_quantity, 1), left(p_transcript_raw, 1000), a.staff_id, left(p_client_key, 64), a.demo, a.rid)
     returning * into r;
   return jsonb_build_object('request', st_request_json(r), 'duplicate', false, 'undo_ms', 10000);
 end $$;
@@ -505,20 +514,27 @@ begin
      or (r.target_role = 'bartender' and a.role = 'bartender' and (r.side = a.side or not (r.side = any (st_staffed_sides(a.rid)))))
      or (r.target_role = 'busser' and a.role = 'busser')
      or (r.target_role = 'busser' and a.role = 'bartender' and r.side = a.side)
-     or (r.target_role = 'host' and a.role = 'host');
+     or (r.target_role = 'host' and a.role = 'host')
+     or (r.target_role = 'run' and a.role in ('runner', 'host'));
   if not ok then perform st_err('ST403', 'This request isn’t yours to complete'); end if;
   update st_requests set status = 'done', completed_at = now(), completed_by = a.staff_id where id = p_id returning * into r;
   return jsonb_build_object('request', st_request_json(r));
 end $$;
 
--- DISPATCH: host calls a server over for a runner request (keeps the first time).
+-- DISPATCH: the host calls a server over for a runner request, or a runner taps "on my way" for a host request (keeps the first time).
 create or replace function st_dispatch(p_token text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record; r st_requests;
 begin
-  select * into a from st_auth(p_token, array['host','manager']);
+  select * into a from st_auth(p_token, array['host','runner','manager']);
   r := st_active_request(p_id, a.rid);
-  if r.target_role <> 'host' then perform st_err('ST400', 'Only requests sent to the host are dispatched'); end if;
+  if r.target_role = 'host' then
+    if a.role = 'runner' then perform st_err('ST403', 'The host dispatches these'); end if;
+  elsif r.target_role = 'run' then
+    if a.role = 'host' then perform st_err('ST403', 'A runner takes these'); end if;
+  else
+    perform st_err('ST400', 'Only requests for the host or a runner are dispatched');
+  end if;
   if r.dispatched_at is null then
     update st_requests set status = 'dispatched', dispatched_at = now(), dispatched_by = a.staff_id where id = p_id returning * into r;
   end if;
@@ -578,7 +594,7 @@ begin
   select * into a from st_auth(p_token, array['manager']);
   if p_to - p_from > interval '4 days' then perform st_err('ST400', 'Range too large'); end if;
   return (select coalesce(jsonb_agg(st_request_json(r) || jsonb_build_object(
-      'created_by_role', case r.target_role when 'bartender' then 'busser' when 'host' then 'runner' when 'runner' then 'runner' else 'bartender' end,
+      'created_by_role', case r.target_role when 'bartender' then 'busser' when 'host' then 'runner' when 'runner' then 'runner' when 'run' then 'host' else 'bartender' end,
       'dispatched_by_name', (select display_name from st_staff where id = r.dispatched_by),
       'completed_by_name', (select display_name from st_staff where id = r.completed_by),
       'cancelled_by_name', (select display_name from st_staff where id = r.cancelled_by),

@@ -1,10 +1,12 @@
 # ServTek
 
-**ServTek by SiR Tek.** Staff-only floor-service app. No guest screens and no guest data. Three request flows:
+**ServTek by SiR Tek.** Staff-only floor-service app. No guest screens and no guest data. Request flows:
 
 - **Busser → bartender:** the busser picks WINDOW SIDE or BATHROOM SIDE and types or speaks the drink; it shows on that side's bar iPad.
 - **Bartender → busser:** the bartender taps supplies (ice, oranges, Prosecco, …) with **+ / −** counts, or types/speaks something else; it shows on the busser's screen, labeled by side.
 - **Food runner → host:** the runner picks the section and the exact table / bar seat and types or speaks the request; the host taps **DISPATCH**, then **DONE**. Or the runner taps **log it** (I’ll handle it): nothing is sent, the request is just logged (where, what, who, how long) and the runner taps **DONE** when it’s handled.
+
+- **Host → runner:** when a server needs condiments, side plates, boxes or anything else, they tell the host. The host taps a quick hit, types or speaks it and taps **send to runner**. It shows at the top of every runner screen (**bring to host**); a runner taps **on my way** (the host sees who), brings it to the host stand and taps **DONE**. The host takes it to the table or hands it to the server.
 
 Every screen can mark what it sent or received as DONE. The manager sees every flow live, can check anything off or nudge it, and can send to the bartender, busser or host from the **send** tab without switching dashboards. Managers can still open any individual dashboard from Settings.
 
@@ -68,7 +70,7 @@ public/                 the web app (published to GitHub Pages)
   busser.html           bar supply requests (both sides) + send drinks to a bar side
   runner.html           section + table/seat + request → host, or log it (I’ll handle it)
   bar.html              bartender iPad: drink queue (one per side) + supplies to the busser
-  host.html             runner requests: DISPATCH, DONE
+  host.html             runner requests (DISPATCH, DONE) + ask a runner to bring something
   manager.html          live (all flows, nudge), send, admin (report + CSV, requests, staff, floor, wi-fi, restaurants), settings
   entry.html            old address; forwards to the right screen
   config/               editable config files
