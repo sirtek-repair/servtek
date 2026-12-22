@@ -475,6 +475,8 @@
   ServTek.TARGET_SCREEN = { bartender: 'bartender', host: 'host', busser: 'busser', runner: 'runner', run: 'runner' };
 
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
+  // "a coke · two diet cokes": each drink kept on one line, slate dot between (single items stay plain text)
+  ServTek.orderHtml = t => { const p = ServTek.esc(t).split(' · '); return p.length < 2 ? p[0] : p.map(x => `<span class="part">${x}</span>`).join('<span class="dot"> · </span>'); };
   ServTek.rowHtml = (r, { done = true, dispatch = false, dispatchLabel = 'dispatch', nudge = false, meta = '', connected = true, pending = false, flow = false, del = false } = {}) => {
     const lateOk = !((r.target_role === 'host' || r.target_role === 'run') && r.dispatched_at);
     const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
@@ -489,7 +491,7 @@
       meta, `<span class="tag late">late</span>`].filter(Boolean).join('');
     const fresh = r.nudged_at && ServTek.ageMs(r.nudged_at) < 120000;
     return `<li class="req ${late ? 'late' : ''} ${pending ? 'pending' : ''} ${r.covering ? 'covering' : ''} ${fresh ? 'nudged' : ''}" data-id="${r.id}" data-created="${ServTek.esc(r.created_at)}" data-lateok="${lateOk ? 1 : 0}">
-      <div class="main"><div class="item">${ServTek.esc(ServTek.itemLabel(r))}</div><div class="meta">${parts}</div></div>
+      <div class="main"><div class="item">${ServTek.orderHtml(ServTek.itemLabel(r))}</div><div class="meta">${parts}</div></div>
       <div class="time">${ServTek.elapsed(r.created_at)}</div>
       <div class="acts">
         ${nudge ? `<button type="button" class="act-nudge" data-nudge="${r.id}" ${dis}>nudge</button>` : ''}

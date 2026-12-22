@@ -34,3 +34,16 @@ test('non-drink requests get no drink suggestions', () => {
   assert.deepEqual(M.match('table five needs napkins', drinks), []);
   assert.deepEqual(M.match('', drinks), []);
 });
+
+test('an order of several drinks gets a dot between drinks; names and modifiers stay whole', () => {
+  const f = t => M.formatOrder(t, drinks);
+  assert.equal(f('two margaritas and a beer'), 'two margaritas · a beer');
+  assert.equal(f('two margaritas no salt a beer and a diet coke'), 'two margaritas no salt · a beer · a diet coke');
+  assert.equal(f('gin and tonic and a vodka cranberry'), 'gin and tonic · a vodka cranberry');
+  assert.equal(f('one coke one diet coke one sprite'), 'one coke · one diet coke · one sprite');
+  assert.equal(f('rum and coke'), 'rum and coke');
+  assert.equal(f('old fashioned with an orange peel'), 'old fashioned with an orange peel');
+  assert.equal(f('vodka soda and a splash of cranberry'), 'vodka soda and a splash of cranberry');
+  assert.equal(f('margarita with a salt rim and a beer'), 'margarita with a salt rim · a beer');
+  assert.equal(f('two margaritas · a beer'), 'two margaritas · a beer', 'already tidy stays the same');
+});

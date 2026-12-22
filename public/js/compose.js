@@ -10,20 +10,30 @@
     let transcript = '';
     let drinkList = drinks;
 
+    // With a drink menu, an order of several drinks reads as one line with a dot between drinks:
+    // "two margaritas · a beer". Spoken orders are tidied as soon as the words are final; typed ones when you leave
+    // the box or send.
+    const tidy = () => { if (drinkList && text.value.trim()) { const f = DrinkMatch.formatOrder(text.value, drinkList); if (f !== text.value) text.value = f; } };
     function suggestions() {
       if (!box) return;
       const t = text.value;
-      const matches = drinkList && t.trim() ? DrinkMatch.match(t, drinkList) : [];
-      box.classList.toggle('hidden', !matches.length);
-      box.innerHTML = matches.length ? '<div class="lead">drink menu match — tap to fix:</div>' + matches.map((m, i) =>
-        `<button type="button" data-match="${i}" class="${DrinkMatch.isExact(t, m) ? 'exact' : ''}">${ServTek.esc(m.name)}</button>`).join('') : '';
-      box._matches = matches;
+      const parts = drinkList && t.trim() ? DrinkMatch.splitItems(t, drinkList) : [];
+      const matches = [];
+      parts.forEach((p, pi) => { for (const m of DrinkMatch.match(p, drinkList, { limit: parts.length > 1 ? 2 : 3 })) matches.push({ ...m, pi, exact: DrinkMatch.isExact(p, m) }); });
+      const show = matches.slice(0, 6);
+      box.classList.toggle('hidden', !show.length);
+      box.innerHTML = show.length ? '<div class="lead">drink menu match — tap to fix:</div>' + show.map((m, i) =>
+        `<button type="button" data-match="${i}" class="${m.exact ? 'exact' : ''}">${ServTek.esc(m.name)}</button>`).join('') : '';
+      box._matches = show; box._parts = parts;
     }
     if (box) box.addEventListener('click', e => {
       const b = e.target.closest('[data-match]'); if (!b) return;
-      text.value = DrinkMatch.apply(text.value, box._matches[Number(b.dataset.match)]);
+      const m = box._matches[Number(b.dataset.match)], parts = box._parts.slice();
+      parts[m.pi] = DrinkMatch.apply(parts[m.pi], m);
+      text.value = parts.length > 1 ? parts.join(' · ') : parts[0];
       suggestions();
     });
+    text.addEventListener('blur', () => { const was = text.value; tidy(); if (text.value !== was) suggestions(); });
     let debounce;
     text.addEventListener('input', () => {
       if (!text.value.trim()) transcript = '';
@@ -33,6 +43,7 @@
     const dictation = window.createDictation({
       onText: (t, isFinal, rawPart) => {
         text.value = t;
+        if (isFinal) tidy();
         if (isFinal && rawPart) transcript = transcript ? `${transcript} | ${rawPart}` : rawPart;
         suggestions();
       },
@@ -46,7 +57,7 @@
     mic.addEventListener('click', () => dictation.toggle(text.value));
 
     return {
-      value: () => text.value.trim(),
+      value: () => { tidy(); return text.value.trim(); },
       transcript: () => transcript || null,
       stop: () => { if (dictation.isListening()) dictation.stop(); },
       reset: () => { text.value = ''; transcript = ''; suggestions(); },

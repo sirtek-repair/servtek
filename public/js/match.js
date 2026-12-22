@@ -81,6 +81,43 @@
     return words.slice(m.start, m.end).join(' ').toLowerCase() === m.name.toLowerCase();
   }
 
-  const api = { match, apply, isExact, norm };
+  // Split an order into one part per drink: "two margaritas no salt and a beer" -> ["two margaritas no salt", "a beer"].
+  // Breaks at commas / new lines / "plus" / "then" / " · ", before a quantity that starts a drink ("... a beer"),
+  // and at "and" before a quantity or a drink. Never right after with / of / no / extra (that's a modifier),
+  // and never inside a drink name (Gin and Tonic, Rum and Coke).
+  const QTY = /^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)$/i;
+  const JOIN = /^(and|plus|then|also|&)$/i;
+  const SPLASH = /^(splash|dash|twist|wedge|side|little|bit|touch|float)$/i; // "and a splash of cranberry" belongs to the drink
+  const MOD = /^(with|of|no|extra|light|easy|side|splash|little|some|on|in|w|and|plus|then|also|&)$/i;
+  function splitItems(text, drinks) {
+    const out = [];
+    for (const chunk of String(text || '').split(/[\n,;·]+|\s+(?:plus|then|also)\s+|\s+-\s+/i)) {
+      const words = chunk.split(/\s+/).filter(Boolean);
+      if (!words.length) continue;
+      const spans = drinks && drinks.length ? match(words.join(' '), drinks, { limit: 200, threshold: 0.8 }) : [];
+      const inSpan = i => spans.some(s => i > s.start && i < s.end);          // inside a drink name, not at its start
+      const startsDrink = i => spans.some(s => s.start === i || (QTY.test(words[i]) && s.start === i + 1));
+      const cuts = [];
+      for (let i = 1; i < words.length; i++) {
+        if (inSpan(i)) continue;
+        const prev = words[i - 1];
+        if (JOIN.test(words[i]) && i < words.length - 1 && !inSpan(i + 1) && !SPLASH.test(words[i + 2] || '') && (QTY.test(words[i + 1]) || startsDrink(i + 1))) cuts.push(i);
+        else if (QTY.test(words[i]) && !MOD.test(prev) && startsDrink(i)) cuts.push(i);
+      }
+      let start = 0;
+      for (const c of cuts.concat(words.length)) {
+        const part = words.slice(start, c);
+        while (part.length && JOIN.test(part[0])) part.shift();
+        while (part.length && JOIN.test(part[part.length - 1])) part.pop();
+        if (part.length) out.push(part.join(' '));
+        start = c;
+      }
+    }
+    return out;
+  }
+  // The order as one line with a dot between drinks: "two margaritas · a beer".
+  const formatOrder = (text, drinks) => splitItems(text, drinks).join(' · ');
+
+  const api = { match, apply, isExact, norm, splitItems, formatOrder };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DrinkMatch = api;
 })(typeof window !== 'undefined' ? window : globalThis);
