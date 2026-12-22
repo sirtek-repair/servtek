@@ -75,12 +75,18 @@
         </div>
         <div class="note">${r.demo ? 'the demo account (pin demo) uses this restaurant.' : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet</b>'}`}</div>
         ${!r.demo && !r.staff ? `<div class="setup-box">setup code <b class="setup-code">${esc(r.setup_code || '—')}</b>
-          <span class="note">give this to the manager. they set up the restaurant at <a href="${esc(signupLink(r.setup_code))}">${esc(signupLink())}</a>. it works once.</span>
+          <span class="note">it works once. ${r.invited_at ? `invited <b>${esc(r.invite_name)}</b> (${esc(r.invite_email)}) ${esc(new Date(r.invited_at).toLocaleDateString())}.` : 'invite the manager who will set it up:'}</span>
+          <form class="invite-form" data-invite="${esc(r.code)}" autocomplete="off">
+            <input name="name" placeholder="manager’s name" maxlength="40" value="${esc(r.invite_name || '')}" required>
+            <input name="email" type="email" placeholder="their email" maxlength="120" value="${esc(r.invite_email || '')}" required>
+            <button type="submit">${r.invited_at ? 'send again' : 'send invite'}</button>
+          </form>
+          <span class="note">or share the link yourself: <a href="${esc(signupLink(r.setup_code))}">${esc(signupLink(r.setup_code))}</a></span>
           <button type="button" class="btn-plain" data-newcode="${esc(r.code)}">new code</button></div>` : ''}
         <button type="button" class="btn-small" data-open="${esc(r.code)}">open</button>
       </div>`).join('')}</div>
       <h2 class="sec">add a restaurant</h2>
-      <p class="note">it starts with one bar side and two sections. then open it to add its first manager and set up the floor.</p>
+      <p class="note">it gets a one-time setup code. invite its manager from its card: they set up the floor and their login with the sign-up guide.</p>
       <form id="rest-new" class="staff-form" autocomplete="off">
         <input name="code" placeholder="code, e.g. rays" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <input name="name" placeholder="restaurant name" maxlength="60" required>
@@ -98,7 +104,41 @@
     }
     const b = e.target.closest('[data-open]'); if (b) openRestaurant(b.dataset.open);
   });
+  // The invitation email (a plain first version; a designed template comes later). Opens the owner's email app.
+  function inviteMail(r) {
+    const link = signupLink(r.setup_code);
+    const first = String(r.invite_name).split(/\s+/)[0];
+    const subject = `Set up ServTek for ${r.name}`;
+    const body = [
+      `Hi ${first},`,
+      '',
+      `You're invited to set up ServTek for ${r.name}. ServTek connects your servers, bussers, runners, host and bar on their phones and iPads, so requests get to the right person fast.`,
+      '',
+      'It takes about 3 minutes:',
+      `1. Open this link on your phone or computer: ${link}`,
+      `2. Your setup code is ${r.setup_code} (the link fills it in for you).`,
+      '3. Follow the 5 short steps: your restaurant, you, your tables and bar, other areas, review.',
+      '',
+      'The code works once. After that, you add your staff and their PINs from your manager screen.',
+      '',
+      'Questions? Just reply to this email.',
+      '',
+      'SiR Tek',
+    ].join('\n');
+    return `mailto:${encodeURIComponent(r.invite_email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
   $('rest-overview').addEventListener('submit', async e => {
+    if (e.target.matches('.invite-form')) {
+      e.preventDefault(); const f = e.target;
+      try {
+        restaurants = await call('st_owner_invite', { p_code: f.dataset.invite, p_name: f.name.value, p_email: f.email.value });
+        const r = restaurants.find(x => x.code === f.dataset.invite);
+        location.href = inviteMail(r);
+        flash('your email app opened with the invitation. send it from there.', 'ok', 6000);
+        loadOverview();
+      } catch (x) { flash(esc(x.message)); }
+      return;
+    }
     if (e.target.id !== 'rest-new') return;
     e.preventDefault(); const f = e.target;
     const code = f.code.value.trim().toLowerCase();
@@ -107,7 +147,7 @@
       const list = await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true });
       const added = list.find(r => r.code === code);
       await loadOverview();
-      flash(`added. send the manager this setup code: <b>${esc(added && added.setup_code || '')}</b> (it’s also on the restaurant’s card).`, 'ok', 12000);
+      flash(`added ${esc(added ? added.name : '')}. invite its manager from its card below (setup code <b>${esc(added && added.setup_code || '')}</b>).`, 'ok', 8000);
     }
     catch (x) { flash(`not added — ${esc(x.message)}`); }
   });

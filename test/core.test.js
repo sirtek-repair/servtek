@@ -643,10 +643,14 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   const list = (await ow.call('st_owner_restaurant_save', { p_code: 'gus', p_name: 'Gus', p_timezone: 'America/Chicago', p_active: true })).body;
   const setup = list.find(r => r.code === 'gus').setup_code;
   assert.match(setup, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  // the owner invites the manager by name and email (a real-looking email is required)
+  assert.equal((await ow.call('st_owner_invite', { p_code: 'gus', p_name: 'Dee Lane', p_email: 'not-an-email' })).code, 'ST400');
+  const inv = (await ow.call('st_owner_invite', { p_code: 'gus', p_name: 'Dee Lane', p_email: ' Dee@Example.com ' })).body.find(r => r.code === 'gus');
+  assert.deepEqual([inv.invite_name, inv.invite_email, inv.setup_code], ['Dee Lane', 'dee@example.com', setup]);
   // wrong code, then the right one typed loosely
   assert.equal((await env.rpc('st_signup_check', { p_setup: 'AAAA-AAAA' })).body.error, 'ST404');
   const chk = (await env.rpc('st_signup_check', { p_setup: ` ${setup.replace('-', '').toLowerCase()} ` })).body;
-  assert.deepEqual([chk.code, chk.name, chk.timezone], ['gus', 'Gus', 'America/Chicago']);
+  assert.deepEqual([chk.code, chk.name, chk.timezone, chk.manager], ['gus', 'Gus', 'America/Chicago', 'Dee Lane']);
   const areas = [{ name: 'Patio', kind: 'tables', count: 6 }, { name: 'Rooftop Bar', kind: 'bar', count: 4 }];
   const go = p => env.rpc('st_signup', { p_setup: setup, p_restaurant: 'Gus’s Tavern', p_manager: 'Dee', p_pin: '246802', p_tables: ['1', '2', '3'],
     p_bar: ['B1', 'B2'], p_areas: areas, p_timezone: 'America/Chicago', ...p });
@@ -669,6 +673,7 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   assert.ok(f.supplies.length && f.hour_blocks.length, 'default supplies and hour blocks');
   assert.equal((await go({})).body.error, 'ST404', 'used code no longer works');
   assert.equal((await ow.call('st_owner_setup_code', { p_code: 'gus' })).code, 'ST409', 'no new code once set up');
+  assert.equal((await ow.call('st_owner_invite', { p_code: 'gus', p_name: 'X', p_email: 'x@y.co' })).code, 'ST409', 'no invite once set up');
   // the manager adds staff: they belong to the manager's restaurant
   const mgr = { call: (fn, args = {}) => env.rpc(fn, { p_token: r.body.token, ...args }) };
   await mgr.call('st_switch', { p_role: 'manager', p_side: null });

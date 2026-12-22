@@ -23,6 +23,7 @@
     $('found').innerHTML = `code accepted: <b>${esc(r.name)}</b>`;
     if (!$('r-name').value.trim() || $('r-name').dataset.auto === '1') { $('r-name').value = r.name; $('r-name').dataset.auto = '1'; }
     zonesFor(r.timezone);
+    if (r.manager && !$('m-name').value.trim()) $('m-name').value = r.manager;
     $('r-fields').classList.remove('hidden');
     $('r-name').focus();
   }

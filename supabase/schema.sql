@@ -53,6 +53,10 @@ alter table st_restaurants add column if not exists active boolean not null defa
 -- One-time setup code the owner gives a new restaurant's manager for signup.html (cleared once used).
 alter table st_restaurants add column if not exists setup_code text;
 create unique index if not exists st_restaurants_setup_code on st_restaurants (setup_code) where setup_code is not null;
+-- Who the owner invited to set it up (staff contact only, never guests); shown on the owner screen.
+alter table st_restaurants add column if not exists invite_name text;
+alter table st_restaurants add column if not exists invite_email text;
+alter table st_restaurants add column if not exists invited_at timestamptz;
 -- guest wi-fi used to be one setting for the whole database: it belongs to Milly's
 update st_restaurants set wifi = (select value from st_settings where key = 'guest_wifi')
   where code = 'millys' and wifi = '{}' and exists (select 1 from st_settings where key = 'guest_wifi');
@@ -840,7 +844,7 @@ begin
   if exists (select 1 from st_staff where restaurant_id = r.id and not is_demo) then
     return jsonb_build_object('error', 'ST409', 'message', 'This restaurant is already set up. Log in with your PIN.');
   end if;
-  return jsonb_build_object('code', r.code, 'name', r.name, 'timezone', r.floor->>'timezone');
+  return jsonb_build_object('code', r.code, 'name', r.name, 'timezone', r.floor->>'timezone', 'manager', r.invite_name);
 end $$;
 
 -- The manager sets up the restaurant: its name (as they want it shown), themselves, their tables and bar seats, and other areas.
@@ -914,6 +918,25 @@ begin
   insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
     values (mgr, 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), r.id);
   return jsonb_build_object('code', r.code, 'name', nm) || st_login(r.code, p_pin, null);
+end $$;
+
+-- Owner: remember who is invited to set up a restaurant (their name and email). The owner screen then writes the
+-- invitation email with the setup link (sent from the owner's own email app for now).
+create or replace function st_owner_invite(p_token text, p_code text, p_name text, p_email text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code);
+  nm text := left(trim(coalesce(p_name, '')), 40); em text := lower(trim(coalesce(p_email, '')));
+begin
+  if exists (select 1 from st_staff where restaurant_id = rid and not is_demo) then
+    perform st_err('ST409', 'This restaurant is already set up. Add people under staff.');
+  end if;
+  if (select is_demo from st_restaurants where id = rid) then perform st_err('ST403', 'The demo has no setup code'); end if;
+  if nm = '' then perform st_err('ST400', 'Enter the manager’s name'); end if;
+  if em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(em) > 120 then perform st_err('ST400', 'Enter a real email address'); end if;
+  update st_restaurants set invite_name = nm, invite_email = em, invited_at = now(),
+    setup_code = coalesce(setup_code, st_new_setup_code()) where id = rid;
+  perform st_owner_note(oid, rid, 'invited manager', jsonb_build_object('name', nm, 'email', em));
+  return st_owner_restaurants(p_token);
 end $$;
 
 -- Owner: a new setup code for a restaurant nobody works at yet (e.g. the old one was lost).
@@ -1179,6 +1202,7 @@ begin
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
       'timezone', r.floor->>'timezone', 'setup_code', r.setup_code,
+      'invite_name', r.invite_name, 'invite_email', r.invite_email, 'invited_at', r.invited_at,
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
       'managers', (select coalesce(jsonb_agg(s.display_name order by s.display_name), '[]') from st_staff s
                    where s.restaurant_id = r.id and s.active and not s.is_demo and 'manager' = any (s.dashboards)),
@@ -1365,7 +1389,7 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
-      st_signup_check(text), st_signup(text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text),
+      st_signup_check(text), st_signup(text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),

@@ -396,3 +396,9 @@ body.runner .presets { margin-top: 10px; }
 .signup .found { color: #bb9754; margin: -4px 0 14px; text-transform: none; }
 .signup #setup { text-transform: uppercase; letter-spacing: .08em; font-family: ui-monospace, Menlo, monospace; }
 .signup input { text-transform: none; }
+.invite-form { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 8px; }
+.invite-form input { margin: 0; padding: 10px 12px; text-transform: none; background: var(--bg, #0c0c0e); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); }
+.invite-form button { min-height: 0; padding: 10px 16px; background: #bb9754; color: #0c0c0e; border: 0; border-radius: var(--radius); font-weight: 700; }
+.setup-box a { text-transform: none; }
+.setup-box [data-newcode] { width: auto; }
+@media (max-width: 560px) { .invite-form { grid-template-columns: 1fr; } }
