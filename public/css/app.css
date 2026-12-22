@@ -413,24 +413,18 @@ body.runner .presets { margin-top: 10px; }
 .login .pad .pad-fn { font-size: 16px; color: var(--muted); }
 .login #pin { text-align: center; font-size: 24px; letter-spacing: .4em; }
 .login #pin::placeholder { letter-spacing: normal; font-size: 16px; }
-/* Gold shimmer on the main gold buttons: a metallic gold gradient and a soft light sweep every few seconds.
-   Not on selected toggles (gold there means "picked"), and off for people who turn on reduce motion. */
+/* Premium gold on the main gold buttons: a static metallic gradient with a soft top highlight (nothing moves).
+   Not on selected toggles, where gold just means "picked". */
 .btn-primary, .dash-btn, .send:not(.self), .act-dispatch, .toolbar a.btn.primary, .invite-form button,
 .staff-form button:not(.btn-plain), .staff-card button:not(.btn-plain) {
-  position: relative; overflow: hidden; isolation: isolate;
-  background-image: linear-gradient(135deg, #d6b778 0%, #bb9754 42%, #9c7b40 100%);
+  background-image: linear-gradient(180deg, rgba(255, 248, 228, .28) 0%, rgba(255, 248, 228, 0) 48%),
+                    linear-gradient(135deg, #d6b778 0%, #bb9754 45%, #9c7b40 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 220, .45), inset 0 -1px 0 rgba(60, 40, 10, .25), 0 1px 2px rgba(0, 0, 0, .35);
+  border-color: #a88644;
 }
-.btn-primary::after, .dash-btn::after, .send:not(.self)::after, .act-dispatch::after, .toolbar a.btn.primary::after, .invite-form button::after,
-.staff-form button:not(.btn-plain)::after, .staff-card button:not(.btn-plain)::after {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(110deg, transparent 32%, rgba(255, 247, 224, .55) 50%, transparent 68%);
-  transform: translateX(-130%); animation: st-shimmer 5s ease-in-out infinite;
-}
-.btn-primary:disabled::after, .send:disabled::after { animation: none; opacity: 0; }
-@keyframes st-shimmer { 0%, 70% { transform: translateX(-130%); } 100% { transform: translateX(130%); } }
-@media (prefers-reduced-motion: reduce) {
-  .btn-primary::after, .dash-btn::after, .send:not(.self)::after, .act-dispatch::after, .toolbar a.btn.primary::after, .invite-form button::after,
-  .staff-form button:not(.btn-plain)::after, .staff-card button:not(.btn-plain)::after { animation: none; opacity: 0; }
+.btn-primary:active, .send:not(.self):active, .act-dispatch:active {
+  background-image: linear-gradient(135deg, #b8964f 0%, #a88644 50%, #8d6e37 100%);
+  box-shadow: inset 0 1px 3px rgba(40, 25, 5, .35);
 }
 .staff-form .btn-plain, .staff-card .btn-plain { background: transparent; color: var(--soft); border: 1px solid var(--border); }
 /* PIN dots (no text box) */
