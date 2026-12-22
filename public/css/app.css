@@ -486,3 +486,5 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* send buttons: bigger, Each Word Capitalized, with ! (the small line under stays lowercase) */
 .send { font-size: 21px; text-transform: none; }
 .send small { text-transform: lowercase; }
+/* request action buttons: Each Word Capitalized (Done, Dispatch, Nudge, On My Way) */
+.act-done, .act-dispatch, .act-nudge { text-transform: capitalize; }
