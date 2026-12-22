@@ -39,28 +39,37 @@
   ServTek.bindActions($('runs'), { isConnected: () => connected, onFlash: flash, onChange });
 
   // quick hits fill in the request (the host can add a count or detail); the type is kept while the text starts with it
-  // one quick hit at a time (shown picked in slate); "how many" sets the count (1-20)
-  let presetFill = null, qty = 1;
-  const markPreset = () => document.querySelectorAll('.host-ask .presets [data-fill]')
-    .forEach(b => b.classList.toggle('on', b.dataset.fill === presetFill));
-  const drawQty = () => {
-    $('hqty').innerHTML = `<button type="button" class="minus" data-hq="-1" ${qty > 1 ? '' : 'disabled'} aria-label="less">−</button>
-      <span class="n">${qty}</span><button type="button" class="plus" data-hq="1" ${qty < 20 ? '' : 'disabled'} aria-label="more">+</button>`;
-  };
-  $('hqty').addEventListener('click', e => {
-    const b = e.target.closest('[data-hq]'); if (!b) return;
-    qty = Math.min(20, Math.max(1, qty + Number(b.dataset.hq))); drawQty();
+  // quick hits: each tap adds one ("Salt x2, Pepper"), shown picked in slate with a count. Tapping doesn't open the
+  // keyboard. Anything typed after the list stays (a table, a note); rewriting the list by hand turns the taps off.
+  const taps = new Map();   // fill → count, in the order first tapped
+  let extra = '';
+  const built = () => [...taps].map(([f, n]) => n > 1 ? `${f} x${n}` : f).join(', ');
+  const markPreset = () => document.querySelectorAll('.host-ask .presets [data-fill]').forEach(b => {
+    const n = taps.get(b.dataset.fill) || 0;
+    b.classList.toggle('on', n > 0);
+    let badge = b.querySelector('.n'); if (!badge) { badge = document.createElement('span'); badge.className = 'n'; b.appendChild(badge); }
+    badge.textContent = n > 1 ? `×${n}` : '';
   });
-  drawQty();
+  const typeOf = () => {
+    const types = new Set([...taps.keys()].map(f => document.querySelector(`.host-ask [data-fill="${f}"]`)?.dataset.type));
+    return types.size === 1 ? [...types][0] : null;
+  };
+  const clearTaps = () => { taps.clear(); extra = ''; presetType = null; markPreset(); };
   document.querySelector('.host-ask .presets').addEventListener('click', e => {
     const b = e.target.closest('[data-fill]'); if (!b) return;
-    compose.stop(); $('hreq-text').value = b.dataset.fill + ' '; presetType = b.dataset.type; presetFill = b.dataset.fill; $('hreq-text').focus();
+    compose.stop();
+    if (!taps.size) { extra = $('hreq-text').value.trim() ? ' ' + $('hreq-text').value.trim() : ''; }
+    taps.set(b.dataset.fill, Math.min(20, (taps.get(b.dataset.fill) || 0) + 1));
+    $('hreq-text').value = built() + extra; presetType = typeOf();
     $('hreq-text').dispatchEvent(new Event('input', { bubbles: true }));
     markPreset();
   });
+  // keep the keyboard closed: tapping a quick hit never moves focus into the text box
+  document.querySelector('.host-ask .presets').addEventListener('pointerdown', e => { if (e.target.closest('[data-fill]')) e.preventDefault(); });
   $('hreq-text').addEventListener('input', () => {
-    if (presetFill && !$('hreq-text').value.trim().toLowerCase().startsWith(presetFill.toLowerCase())) { presetType = null; presetFill = null; }
-    markPreset();
+    if (!taps.size) return;
+    const v = $('hreq-text').value, b = built();
+    if (v.startsWith(b)) extra = v.slice(b.length); else clearTaps();
   });
   async function send() {
     if (sending) return;
@@ -69,16 +78,15 @@
     if (!connected) { flash('not sent — connection lost. wait for it to reconnect.'); return; }
     compose.stop();
     const payload = { p_target: 'run', p_section: null, p_seat: null, p_side: null, p_item_type: presetType || 'other',
-      p_item_text: text, p_quantity: qty, p_transcript_raw: compose.transcript() || null, p_client_key: ServTek.newKey() };
+      p_item_text: text, p_quantity: 1, p_transcript_raw: compose.transcript() || null, p_client_key: ServTek.newKey() };
     const attempt = async () => {
       sending = true; render();
       try {
         const res = await ServTek.rpc('st_create_request', payload);
         ServTek.notifyChanged();
-        const sentQty = payload.p_quantity;
-        presetType = null; presetFill = null; qty = 1; drawQty(); markPreset(); compose.reset();
+        clearTaps(); compose.reset();
         if (snap && !snap.requests.some(r => r.id === res.request.id)) snap.requests.push(res.request);
-        flashMsg('ok', `sent to runner: ${sentQty > 1 ? sentQty + ' × ' : ''}${ServTek.esc(text)}`, { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
+        flashMsg('ok', `sent to runner: ${ServTek.esc(text)}`, { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
       } catch (e) {
         flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,
           e.network ? { label: 'retry', run: () => { hideFlash(); attempt(); } } : null);
