@@ -85,6 +85,25 @@
     return me;
   };
 
+  // Pop-up cards close with a tap or click outside the card, or Esc on a computer. Only cards that have a close /
+  // cancel button do (the screen picker right after login has nothing behind it, so it stays).
+  (function () {
+    let downOn = null;
+    const closer = ov => ov.querySelector(':scope > .overlay-box [data-act="close"], :scope > .overlay-box [data-close], :scope > .overlay-box [data-back]');
+    const close = ov => { const b = closer(ov); if (b) b.click(); };
+    document.addEventListener('pointerdown', e => { downOn = e.target; }, true);
+    document.addEventListener('click', e => {
+      const ov = e.target;
+      if (!(ov instanceof Element) || !ov.classList.contains('overlay') || downOn !== ov) return; // started and ended on the dim area
+      close(ov);
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      const open = [...document.querySelectorAll('.overlay')].filter(o => o.offsetParent !== null || getComputedStyle(o).display !== 'none');
+      if (open.length) close(open[open.length - 1]);
+    });
+  })();
+
   // Switch this device to another dashboard (bartender: pass a side).
   ServTek.switchTo = async function (role, side) {
     const r = await ServTek.rpc('st_switch', { p_role: role, p_side: side || null });
@@ -130,7 +149,7 @@
     const el = document.createElement('div'); el.className = 'overlay wifi-overlay'; el.id = 'wifi';
     el.innerHTML = '<div class="overlay-box"><p class="note">loading wi-fi…</p></div>';
     document.body.appendChild(el);
-    el.onclick = e => { if (e.target === el || e.target.closest('[data-act="close"]')) el.remove(); };
+    el.onclick = e => { if (e.target.closest('[data-act="close"]')) el.remove(); };
     let w;
     try { w = ServTek.wifiCache = await ServTek.rpc('st_wifi'); }
     catch (e) { w = ServTek.wifiCache; if (!w) { el.querySelector('.overlay-box').innerHTML = `<p class="note">couldn’t load the wi-fi — ${ServTek.esc(e.message)}</p><button type="button" class="btn-plain" data-act="close">close</button>`; return; } }
@@ -225,8 +244,14 @@
         ${askSide
           ? sides.map(([id, s]) => `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('')
           : (me.dashboards || []).map(d => `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-dash="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}
-        ${!askSide && me.demo ? `<p class="note demo-tip">testing on several devices? log in to the demo on each one and open a different screen:
-          a runner on one phone, the bar on an ipad, the host on another. what one sends shows up on the others, just like a real shift.</p>` : ''}
+        ${!askSide && me.demo ? (() => {
+          const room = (me.restaurant && /^demo-\d{4}$/.test(me.restaurant.code)) ? me.restaurant.code.slice(5) : null;
+          return room
+            ? `<div class="demo-room">demo room <b>${room}</b></div>
+               <p class="note demo-tip">testing on several devices? on each one tap <b>try the demo</b> → join, enter <b>${room}</b>, and open a different screen:
+               a runner on one phone, the bar on an ipad, the host on another. what one sends shows up on the others, just like a real shift.</p>`
+            : `<p class="note demo-tip">testing on several devices? log in to the demo on each one and open a different screen.</p>`;
+        })() : ''}
         <div class="error" id="dash-error"></div>
         ${askSide ? '<button type="button" class="btn-plain" data-back>back</button>'
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}

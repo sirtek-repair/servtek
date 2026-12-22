@@ -41,6 +41,18 @@
     <button class="btn-primary" type="submit">continue</button>
     <button type="button" class="btn-plain" id="code-back">back</button>
   </form>
+  <div id="demo-view" class="hidden">
+    <h2>try the demo</h2>
+    <p class="note">the demo is a private room with sample tables and every screen. nothing you do there touches a real restaurant, and the room deletes itself after a day.</p>
+    <button class="btn-primary" type="button" id="demo-start">start a demo room</button>
+    <p class="note demo-or">testing on more than one device? start a room on the first one, then join it on the others with its room number.</p>
+    <form id="demo-join" class="demo-join" autocomplete="off">
+      <input id="room" placeholder="room number" inputmode="numeric" maxlength="4" pattern="[0-9]*" aria-label="room number">
+      <button type="submit" class="btn-plain">join</button>
+    </form>
+    <div class="error" id="demo-error"></div>
+    <button type="button" class="btn-plain" id="demo-back">back</button>
+  </div>
   <div id="side-pick" class="hidden">
     <h2>which bar side is this ipad?</h2>
     <div id="sides"></div>
@@ -139,6 +151,7 @@
     if (/^\d$/.test(e.key)) key(e.key);
     else if (e.key === 'Backspace') key('back');
     else if (e.key === 'Escape') key('clear');
+    else if (e.key === 'Enter') { const f = e.target.closest && e.target.closest('form'); if (f && f.id !== 'form') return; $('form').requestSubmit(); }
     else return;
     e.preventDefault();
   });
@@ -154,8 +167,28 @@
     $('code-why').textContent = 'enter your restaurant code. this device will remember it.';
     $('form').classList.add('hidden'); $('code-form').classList.remove('hidden'); $('code').focus();
   });
-  const demo = () => { loginCode = 'demo'; heldPin = ''; $('pin').value = 'demo'; attempt(); };
-  $('demo').addEventListener('click', demo);
+  // try the demo: a private room, or join the room another device started
+  const showDemo = on => {
+    $('form').classList.toggle('hidden', on); $('demo-view').classList.toggle('hidden', !on);
+    document.querySelector('.login-foot').classList.toggle('hidden', on); $('demo-error').textContent = '';
+  };
+  $('demo').addEventListener('click', () => showDemo(true));
+  $('demo-back').addEventListener('click', () => showDemo(false));
+  async function enterDemo(fn, args) {
+    $('demo-error').textContent = '';
+    try {
+      const r = await ServTek.rpc(fn, args, { auth: false });
+      ServTek.setSession(r.token, r.user);
+      $('demo-view').classList.add('hidden');
+      ServTek.openDashboardPicker(r.user, true);
+    } catch (e) { $('demo-error').textContent = e.network ? 'no connection to ServTek' : e.message; }
+  }
+  $('demo-start').addEventListener('click', () => enterDemo('st_demo_start', {}));
+  $('demo-join').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!/^\d{4}$/.test($('room').value.trim())) { $('demo-error').textContent = 'the room number is 4 digits'; return; }
+    enterDemo('st_demo_join', { p_room: $('room').value.trim() });
+  });
   $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });
 })();
 </script>

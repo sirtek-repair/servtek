@@ -440,3 +440,14 @@ body.runner .presets { margin-top: 10px; }
 .login-foot a:hover, .login-foot button:hover { color: var(--text); }
 .pin-login .login > .logo-big { display: block; margin: 0 auto 12px; }
 .pin-login .login > .brand, .pin-login .login > #where { text-align: center; }
+/* demo rooms */
+.login #demo-view h2 { text-align: center; }
+.login #demo-view .note { text-transform: none; line-height: 1.5; }
+.login .demo-or { margin-top: 22px; }
+.login .demo-join { display: grid; grid-template-columns: 1fr 110px; gap: 10px; margin-bottom: 8px; }
+.login .demo-join input { margin: 0; text-align: center; font-size: 22px; letter-spacing: .3em; }
+.login .demo-join input::placeholder { font-size: 15px; letter-spacing: normal; }
+.login .demo-join button { min-height: 0; }
+.demo-room { text-align: center; font-size: 13px; color: var(--muted); margin: 4px 0 6px; letter-spacing: .06em; }
+.demo-room b { display: block; font-size: 34px; color: #bb9754; letter-spacing: .25em; font-weight: 700; }
+.overlay-box .demo-tip { text-transform: none; line-height: 1.5; }

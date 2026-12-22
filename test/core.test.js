@@ -707,3 +707,45 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   assert.equal((await env.rpc('st_signup_check', { p_setup: old })).body.error, 'ST404');
   assert.equal((await env.rpc('st_signup_check', { p_setup: fresh })).body.code, 'hal');
 });
+
+test('demo rooms: each "try the demo" is a private room other devices can join; rooms delete themselves', async () => {
+  const a = (await env.rpc('st_demo_start', {})).body;
+  assert.match(a.room, /^\d{4}$/); assert.ok(a.token); assert.equal(a.user.demo, true);
+  assert.equal(a.user.restaurant.code, `demo-${a.room}`);
+  const b = (await env.rpc('st_demo_start', {})).body;
+  assert.notEqual(a.room, b.room);
+  // a second device joins room a and opens the bar; the first sends a drink from the busser screen
+  const j = (await env.rpc('st_demo_join', { p_room: a.room })).body;
+  assert.equal(j.user.restaurant.code, `demo-${a.room}`);
+  const as = tok => ({ call: (fn, args = {}) => env.rpc(fn, { p_token: tok, ...args }) });
+  const run = as(a.token), bar = as(j.token), other = as(b.token);
+  await run.call('st_switch', { p_role: 'busser', p_side: null });
+  const sides = Object.keys((await env.db.query(`select floor->'sides' s from st_restaurants where code = 'demo-${a.room}'`)).rows[0].s);
+  await bar.call('st_switch', { p_role: 'bartender', p_side: sides[0] });
+  await other.call('st_switch', { p_role: 'bartender', p_side: sides[0] });
+  const sent = await run.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: sides[0], p_item_type: 'drink',
+    p_item_text: 'Spritz', p_transcript_raw: null, p_quantity: 1, p_client_key: 'room-test-1' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.ok((await bar.call('st_queue')).body.requests.some(q => q.item_text === 'Spritz'), 'same room sees it');
+  assert.ok(!(await other.call('st_queue')).body.requests.some(q => q.item_text === 'Spritz'), 'another room does not');
+  assert.equal((await env.rpc('st_demo_join', { p_room: '0000' })).body.error, 'ST404');
+  // the owner sees one demo card with the number of open rooms
+  const list = (await env.owner.call('st_owner_restaurants')).body;
+  assert.ok(!list.some(r => /^demo-\d{4}$/.test(r.code)), 'rooms are not listed');
+  assert.ok(list.find(r => r.code === 'demo').demo_rooms >= 2);
+  // a day later the room is gone, with its requests
+  await env.db.query(`update st_restaurants set demo_expires = now() - interval '1 minute' where code = 'demo-${a.room}'`);
+  await env.rpc('st_demo_start', {});
+  assert.equal((await env.db.query(`select count(*)::int n from st_restaurants where code = 'demo-${a.room}'`)).rows[0].n, 0);
+  assert.equal((await env.rpc('st_demo_join', { p_room: a.room })).body.error, 'ST404');
+  assert.equal((await bar.call('st_queue')).code, 'ST401', 'its logins end');
+});
+
+test('staff logins end 12 hours after they start', async () => {
+  const r = (await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4444', p_side: 'window' })).body;
+  const row = (await env.db.query(`select extract(epoch from expires_at - created_at)::int s from st_sessions where token = $1`, [r.token])).rows[0];
+  assert.equal(row.s, 12 * 3600);
+  await env.db.query(`update st_sessions set expires_at = now() - interval '1 second' where token = $1`, [r.token]);
+  assert.equal((await env.rpc('st_queue', { p_token: r.token })).code, 'ST401');
+});
+

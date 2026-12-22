@@ -73,7 +73,7 @@
           <span><b>${r.requests_7d}</b> requests · 7 days</span><span><b>${mins(r.avg_done_sec_7d)}</b> avg to done</span>
           <span><b>${r.requests_7d ? `${pct(r.late_7d, r.requests_7d)}%` : '—'}</b> late</span>
         </div>
-        <div class="note">${r.demo ? 'the demo account (pin demo) uses this restaurant.' : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet</b>'}`}</div>
+        <div class="note">${r.demo ? `“try the demo” makes private copies of this restaurant (demo rooms) that delete themselves after a day. ${r.demo_rooms ? `<b>${r.demo_rooms}</b> open now.` : 'none open now.'}` : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet</b>'}`}</div>
         ${!r.demo && !r.staff ? `<div class="setup-box">setup code <b class="setup-code">${esc(r.setup_code || '—')}</b>
           <span class="note">it works once. ${r.invited_at ? `invited <b>${esc(r.invite_name)}</b> (${esc(r.invite_email)}) ${esc(new Date(r.invited_at).toLocaleDateString())}.` : 'invite the manager who will set it up:'}</span>
           <form class="invite-form" data-invite="${esc(r.code)}" autocomplete="off">

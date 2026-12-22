@@ -23,8 +23,10 @@ create table if not exists st_settings (
   key   text primary key,
   value jsonb not null
 );
-insert into st_settings (key, value) values ('overdue_minutes', '3'), ('session_hours', '16')
+insert into st_settings (key, value) values ('overdue_minutes', '3'), ('session_hours', '12')
   on conflict (key) do nothing;
+-- Staff are logged out 12 hours after they log in (was 16). Logins already open end 12 hours after they started.
+update st_settings set value = '12' where key = 'session_hours' and value = '16';
 -- Secret used to look a PIN up (PIN-only login). Never leaves the database (row-level security, no policies).
 insert into st_settings (key, value) values ('pin_secret', to_jsonb(encode(extensions.gen_random_bytes(32), 'hex')))
   on conflict (key) do nothing;
@@ -60,6 +62,8 @@ alter table st_restaurants add column if not exists address text;
 -- Codes a restaurant used before the owner changed it: devices set up with one keep working, and no other
 -- restaurant can take one.
 alter table st_restaurants add column if not exists old_codes text[] not null default '{}';
+-- Private demo rooms are throwaway copies of the demo restaurant (code demo-1234) that delete themselves after a day.
+alter table st_restaurants add column if not exists demo_expires timestamptz;
 alter table st_restaurants add column if not exists invite_email text;
 alter table st_restaurants add column if not exists invited_at timestamptz;
 -- guest wi-fi used to be one setting for the whole database: it belongs to Milly's
@@ -111,6 +115,8 @@ create table if not exists st_sessions (
   ended_at   timestamptz
 );
 create index if not exists st_sessions_staff on st_sessions (staff_id);
+update st_sessions set expires_at = created_at + interval '12 hours'
+  where ended_at is null and expires_at > created_at + interval '12 hours';
 -- The dashboard this device is using right now (null = still picking one).
 alter table st_sessions add column if not exists role text;
 update st_sessions ss set role = s.role from st_staff s where s.id = ss.staff_id and ss.role is null and ss.ended_at is null;
@@ -384,7 +390,7 @@ $$;
 drop function if exists st_login(text,text);
 create or replace function st_login(p_restaurant text, p_pin text, p_side text default null)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare s st_staff; tok text; hrs int := st_setting_int('session_hours', 16); allowed text[]; role_ text; side_ text; rid bigint;
+declare s st_staff; tok text; hrs int := st_setting_int('session_hours', 12); allowed text[]; role_ text; side_ text; rid bigint;
   pin text := trim(coalesce(p_pin, '')); k text := st_pin_key(lower(trim(coalesce(p_pin, '')))); ck text := st_client_key();
   n int; places int; code_ text := nullif(lower(trim(coalesce(p_restaurant, ''))), '');
 begin
@@ -1251,6 +1257,7 @@ declare oid bigint := st_owner_auth(p_token);
 begin
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
+      'demo_rooms', case when r.code = 'demo' then (select count(*) from st_restaurants x where x.demo_expires > now()) end,
       'timezone', r.floor->>'timezone', 'setup_code', r.setup_code, 'address', r.address,
       'invite_name', r.invite_name, 'invite_email', r.invite_email, 'invited_at', r.invited_at,
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
@@ -1265,7 +1272,7 @@ begin
       'last_request_at', (select max(q.created_at) from st_requests q where q.restaurant_id = r.id),
       'on_now', (select count(distinct ss.staff_id) from st_sessions ss join st_staff s on s.id = ss.staff_id
                  where s.restaurant_id = r.id and ss.ended_at is null and ss.expires_at > now() and ss.last_seen > now() - interval '2 minutes'))
-    order by r.is_demo, r.active desc, r.id), '[]') from st_restaurants r);
+    order by r.is_demo, r.active desc, r.id), '[]') from st_restaurants r where r.demo_expires is null);
 end $$;
 
 -- Add a restaurant (new code) or change one: rename, turn off / on. A new restaurant starts with the default floor.
@@ -1435,6 +1442,75 @@ insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, is_demo
          (select id from st_restaurants where code = 'demo')
   where not exists (select 1 from st_staff where is_demo);
 
+-- ---------- private demo rooms ----------
+-- "try the demo" starts a private room: a copy of the demo restaurant with its own demo login, shown as a 4-digit room
+-- number. Other devices join with that number, so a group testing ServTek only sees its own requests. Rooms delete
+-- themselves (with their requests) a day after they start.
+create or replace function st_demo_purge() returns void
+language plpgsql security definer set search_path = public as $$
+declare ids bigint[];
+begin
+  select coalesce(array_agg(id), '{}') into ids from st_restaurants where demo_expires < now();
+  if cardinality(ids) = 0 then return; end if;
+  delete from st_visit_checks where request_id in (select id from st_requests where restaurant_id = any (ids));
+  delete from st_requests where restaurant_id = any (ids);
+  delete from st_sessions where staff_id in (select id from st_staff where restaurant_id = any (ids));
+  delete from st_staff where restaurant_id = any (ids);
+  delete from st_restaurants where id = any (ids);
+end $$;
+
+-- a session for a room's demo login (several dashboards: the device picks one)
+create or replace function st_demo_session(p_rid bigint) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare sid bigint; tok text := encode(gen_random_bytes(32), 'hex');
+begin
+  select id into sid from st_staff where restaurant_id = p_rid and is_demo order by id limit 1;
+  insert into st_sessions (token, staff_id, role, side, expires_at) values (tok, sid, null, null, now() + interval '12 hours');
+  return jsonb_build_object('room', substr((select code from st_restaurants where id = p_rid), 6), 'token', tok,
+    'user', st_user_json(sid, null, null));
+end $$;
+
+create or replace function st_demo_start() returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare ck text := st_client_key(); room text; rid bigint; tries int := 0;
+begin
+  perform st_demo_purge();
+  if (select count(*) from st_login_failures where username = 'demo:' || ck and failed_at > now() - interval '1 hour') >= 10 then
+    perform st_err('ST429', 'Too many demo rooms from this device. Join one you already started, or try again in an hour.');
+  end if;
+  if (select count(*) from st_restaurants where demo_expires > now()) >= 500 then
+    perform st_err('ST429', 'The demo is busy right now. Try again later.');
+  end if;
+  loop
+    room := lpad((1000 + floor(random() * 9000))::int::text, 4, '0');
+    exit when not exists (select 1 from st_restaurants where code = 'demo-' || room);
+    tries := tries + 1;
+    if tries > 50 then perform st_err('ST429', 'The demo is busy right now. Try again later.'); end if;
+  end loop;
+  insert into st_restaurants (code, name, floor, wifi, is_demo, demo_expires)
+    select 'demo-' || room, name, floor, wifi, true, now() + interval '1 day' from st_restaurants where code = 'demo'
+    returning id into rid;
+  insert into st_staff (display_name, role, dashboards, pin_hash, is_demo, restaurant_id)
+    values ('Demo', 'manager', array['manager'], crypt(encode(gen_random_bytes(16), 'hex'), gen_salt('bf')), true, rid);
+  insert into st_login_failures (username) values ('demo:' || ck);
+  return st_demo_session(rid);
+end $$;
+
+create or replace function st_demo_join(p_room text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare ck text := st_client_key(); rid bigint; room text := regexp_replace(coalesce(p_room, ''), '\D', '', 'g');
+begin
+  if (select count(*) from st_login_failures where username = ck and failed_at > now() - interval '5 minutes') >= 20 then
+    perform st_err('ST429', 'Too many wrong room numbers. Wait 5 minutes.');
+  end if;
+  select id into rid from st_restaurants where code = 'demo-' || room and demo_expires > now();
+  if rid is null then
+    insert into st_login_failures (username) values (ck);
+    return jsonb_build_object('error', 'ST404', 'message', 'No demo room with that number. Check it on the first device.');
+  end if;
+  return st_demo_session(rid);
+end $$;
+
 -- ---------- permissions ----------
 -- Functions are callable by everyone by default in Postgres; lock all down, then open only the API.
 revoke all on all functions in schema public from public;
@@ -1454,7 +1530,7 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
-      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text),
+      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text), st_demo_start(), st_demo_join(text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
