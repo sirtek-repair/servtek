@@ -56,7 +56,7 @@
       for (const k of Object.keys(counts)) delete counts[k];
       compose.reset();
       const ids = res.requests.map(r => r.id);
-      flashMsg('ok', `sent to busser: ${items.map(i => config.supplies.includes(i.item_text) ? `${i.quantity} × ${ServTek.esc(i.item_text)}` : ServTek.esc(i.item_text)).join(', ')}`,
+      flashMsg('sent', `sent to busser: ${items.map(i => config.supplies.includes(i.item_text) ? `${i.quantity} × ${ServTek.esc(i.item_text)}` : ServTek.esc(i.item_text)).join(', ')}`,
         { label: 'undo', run: () => undoRequest(ids) }, res.undo_ms || 10000);
     } catch (e) {
       flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,

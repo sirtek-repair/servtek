@@ -77,7 +77,7 @@
         const res = await ServTek.rpc('st_create_request', payload);
         ServTek.notifyChanged();
         section = null; seat = null; presetType = null; compose.reset();
-        flashMsg('ok', target === 'runner' ? `logged: ${ServTek.esc(item_text)} · ${ServTek.esc(where)} — tap done when handled` : `sent to host: ${ServTek.esc(item_text)} → ${ServTek.esc(where)}`,
+        flashMsg(target === 'runner' ? 'ok' : 'sent', target === 'runner' ? `logged: ${ServTek.esc(item_text)} · ${ServTek.esc(where)} — tap done when handled` : `sent to host: ${ServTek.esc(item_text)} → ${ServTek.esc(where)}`,
           { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
       } catch (e) {
         flashMsg('bad', e.network ? 'not saved — no connection.' : `not sent — ${ServTek.esc(e.message)}`,

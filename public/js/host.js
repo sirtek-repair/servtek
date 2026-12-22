@@ -97,7 +97,7 @@
         ServTek.notifyChanged();
         clearTaps(); compose.reset();
         if (snap && !snap.requests.some(r => r.id === res.request.id)) snap.requests.push(res.request);
-        flashMsg('ok', `sent to runner: ${ServTek.esc(text)}`, { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
+        flashMsg('sent', `sent to runner: ${ServTek.esc(text)}`, { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
       } catch (e) {
         flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,
           e.network ? { label: 'retry', run: () => { hideFlash(); attempt(); } } : null);

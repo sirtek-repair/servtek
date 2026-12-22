@@ -45,7 +45,7 @@
       const res = await ServTek.rpc('st_create_request', payload);
       ServTek.notifyChanged();
       side = null; compose.reset();
-      flashMsg('ok', `sent: ${ServTek.esc(payload.p_item_text)} → ${ServTek.esc(config.sides[payload.p_side]?.label)}`,
+      flashMsg('sent', `sent: ${ServTek.esc(payload.p_item_text)} → ${ServTek.esc(config.sides[payload.p_side]?.label)}`,
         { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
     } catch (e) {
       flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,

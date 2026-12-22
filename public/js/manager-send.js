@@ -61,7 +61,7 @@
       ServTek.notifyChanged();
       const got = res.requests ? res.requests.map(r => r.id) : [res.request.id];
       Object.assign(S, { side: null, section: null, seat: null, counts: {}, otherQty: 1 }); compose.reset();
-      flashMsg('ok', `sent: ${label}`, { label: 'undo', run: () => undoRequest(got) }, res.undo_ms || 10000);
+      flashMsg('sent', `sent: ${label}`, { label: 'undo', run: () => undoRequest(got) }, res.undo_ms || 10000);
     } catch (e) {
       flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${esc(e.message)}`,
         e.network ? { label: 'retry', run: () => { hideFlash(); run(fn, args, label, ids); } } : null);
