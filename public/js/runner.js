@@ -27,7 +27,7 @@
     $('pick-first').classList.toggle('hidden', !!ready());
     const ok = connected && !sending;
     $('send').disabled = !ok; $('log').disabled = !ok;
-    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'Needs A Server!<small>send to host</small>';
+    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'Needs A Server.<small>send to host</small>';
     $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll Handle It.<small>log it</small>';
   }
   let me = null, seenRuns = null;
