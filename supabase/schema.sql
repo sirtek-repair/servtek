@@ -357,8 +357,9 @@ $$;
 -- ---------- login ----------
 create or replace function st_allowed_dashboards(d text[]) returns text[]
 language sql immutable as $$
-  select case when 'manager' = any (d) then array['busser','runner','host','bartender','manager']
-         else array(select x from unnest(array['busser','runner','host','bartender','manager']) x where x = any (d)) end;
+  -- alphabetical, manager last
+  select case when 'manager' = any (d) then array['bartender','busser','host','runner','manager']
+         else array(select x from unnest(array['bartender','busser','host','runner','manager']) x where x = any (d)) end;
 $$;
 
 create or replace function st_user_json(p_staff bigint, p_role text, p_side text) returns jsonb

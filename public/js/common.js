@@ -16,6 +16,9 @@
 
   ServTek.HOME = { busser: 'busser.html', runner: 'runner.html', bartender: 'bar.html', host: 'host.html', manager: 'manager.html' };
   ServTek.DASH_LABEL = { busser: 'Busser', runner: 'Runner', host: 'Host', bartender: 'Bartender', manager: 'Manager' };
+  // dashboards are listed alphabetically, manager last
+  ServTek.DASH_ORDER = ['bartender', 'busser', 'host', 'runner', 'manager'];
+  ServTek.sortDash = d => [...(d || [])].sort((a, b) => ServTek.DASH_ORDER.indexOf(a) - ServTek.DASH_ORDER.indexOf(b));
   ServTek.home = u => (u && u.role ? ServTek.HOME[u.role] : 'index.html?pick=1');
   ServTek.serverNow = () => Date.now() + clockOffset;
   ServTek.syncClock = iso => { if (iso) clockOffset = Date.parse(iso) - Date.now(); };
@@ -178,7 +181,7 @@
       <h2>settings</h2>
       <p class="note">logged in as <b class="name">${ServTek.esc(me.display_name)}</b> · ${ServTek.esc(ServTek.DASH_LABEL[me.role] || '')}</p>
       ${isMgr ? '<button type="button" class="btn-big" data-act="staff">staff</button>' : ''}
-      ${(me.dashboards || []).length > 1 ? `<div class="k-label">switch dashboard</div><div class="settings-row">${me.dashboards.map(d =>
+      ${(me.dashboards || []).length > 1 ? `<div class="k-label">switch dashboard</div><div class="settings-row">${ServTek.sortDash(me.dashboards).map(d =>
         `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-switch="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}</div>` : ''}
       <div class="small-row">
         ${me.demo ? '' : '<button type="button" class="btn-small" data-act="pin">change my pin</button>'}
@@ -243,7 +246,7 @@
         <h2>${askSide ? 'which bar side is this ipad?' : 'open a dashboard'}</h2>
         ${askSide
           ? sides.map(([id, s]) => `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('')
-          : (me.dashboards || []).map(d => `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-dash="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}
+          : ServTek.sortDash(me.dashboards).map(d => `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-dash="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}
         ${!askSide && me.demo ? (() => {
           const room = (me.restaurant && /^demo-\d{4}$/.test(me.restaurant.code)) ? me.restaurant.code.slice(5) : null;
           return room

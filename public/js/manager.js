@@ -165,7 +165,7 @@
 
   // ---------- staff: logins, PINs and which dashboards each person can open ----------
   let myId = null;
-  const DASHES = ['busser', 'runner', 'host', 'bartender', 'manager'];
+  const DASHES = ['bartender', 'busser', 'host', 'runner', 'manager'];
   // Manager access includes every dashboard: when it is on, the others show on and locked.
   const toggles = (d, self) => {
     const mgr = d.includes('manager');

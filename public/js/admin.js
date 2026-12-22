@@ -16,7 +16,7 @@
   }
   const mins = s => (s == null ? '—' : `${ServTekReports.minutesUp(s)} min`);
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : null);
-  const DASHES = ['manager', 'bartender', 'host', 'runner', 'busser'];
+  const DASHES = ['bartender', 'busser', 'host', 'runner', 'manager'];
   // Line colors per restaurant, in this fixed order (checked for color-blind separation on the dark surface).
   const COLORS = ['#338ced', '#d28e05', '#00a888', '#9887ef'];
   let restaurants = [], current = null, floorEditor = null, currentFloor = null;

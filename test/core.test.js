@@ -204,7 +204,7 @@ test('dashboard access: toggles per person, picker at login, switching, manager 
   assert.equal(s2.user.role, 'busser', 'one dashboard → straight in');
   // manager: every dashboard; switching to bartender needs a side and makes that side staffed
   const m = await env.login('999999');
-  assert.deepEqual(m.user.dashboards, ['busser', 'runner', 'host', 'bartender', 'manager']);
+  assert.deepEqual(m.user.dashboards, ['bartender', 'busser', 'host', 'runner', 'manager']);
   assert.equal(m.user.role, null, 'manager picks a dashboard at login');
   assert.equal((await m.call('st_switch', { p_role: 'bartender', p_side: null })).code, 'ST_SIDE');
   await unstaff('left');
@@ -356,7 +356,7 @@ test('non-managers cannot see staff, change anyone’s access (their own include
 test('demo account (PIN "demo"): every dashboard, but only demo data — and real staff never see demo data', async () => {
   const demo = await env.login('Demo', null, 'demo');
   assert.equal(demo.user.demo, true);
-  assert.deepEqual(demo.user.dashboards, ['busser', 'runner', 'host', 'bartender', 'manager']);
+  assert.deepEqual(demo.user.dashboards, ['bartender', 'busser', 'host', 'runner', 'manager']);
   await demo.call('st_switch', { p_role: 'manager', p_side: null });
   const real = (await drink(busser, 'window', 'Real Negroni')).body.request;
   const mine = (await drink(demo, 'left', 'Demo Spritz')).body.request;
