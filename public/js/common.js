@@ -85,6 +85,8 @@
     }
     ServTek.me = me;
     mountSwitcher(me);
+    if (me.role === 'bartender') ServTek.keepAwake();
+    else { ServTek.push.refresh(); ServTek.push.offer().catch(() => {}); }
     return me;
   };
 
@@ -183,6 +185,7 @@
       ${isMgr ? '<button type="button" class="btn-big" data-act="staff">staff</button>' : ''}
       ${(me.dashboards || []).length > 1 ? `<div class="k-label">switch dashboard</div><div class="settings-row">${ServTek.sortDash(me.dashboards).map(d =>
         `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-switch="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}</div>` : ''}
+      ${me.role !== 'bartender' ? '<div class="push-box"></div>' : ''}
       <div class="small-row">
         ${me.demo ? '' : '<button type="button" class="btn-small" data-act="pin">change my pin</button>'}
         <button type="button" class="btn-small danger" data-act="logout">log out</button>
@@ -190,6 +193,7 @@
       <button type="button" class="btn-plain" data-act="close">close</button>
     </div>`;
     document.body.appendChild(el);
+    const pb = el.querySelector('.push-box'); if (pb) ServTek.push.mount(pb).catch(() => {});
     el.onclick = async e => {
       const sw = e.target.closest('[data-switch]')?.dataset.switch;
       if (sw) {
@@ -272,6 +276,122 @@
         else if (t.dataset.side) await ServTek.switchTo('bartender', t.dataset.side);
       } catch (err) { const m = el.querySelector('#dash-error'); if (m) m.textContent = err.message; }
     };
+  };
+
+  // ---------- phone alerts (push notifications) ----------
+  // Runner, host, busser and manager phones can turn on alerts: a notification when something needs them, even with
+  // ServTek closed or the phone locked. Bartenders don't get them: the bar iPad stays on screen (keepAwake below).
+  // On iPhone this works only from the home-screen app (iOS 16.4+), and the permission prompt needs a tap.
+  const PUSH_DISMISS = 'servtek_push_notnow';
+  const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const keyBytes = b64 => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+  const subJson = sub => { const j = sub.toJSON(); return { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }; };
+  ServTek.push = {
+    // 'on' | 'off' | 'blocked' | 'homescreen' (iPhone: add to home screen first) | 'unsupported'
+    async state() {
+      const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+      if (!can) return isIOS() && !standalone() ? 'homescreen' : 'unsupported';
+      if (Notification.permission === 'denied') return 'blocked';
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && await reg.pushManager.getSubscription();
+      return sub && Notification.permission === 'granted' ? 'on' : 'off';
+    },
+    async publicKey() {
+      let k = await ServTek.rpc('st_push_public_key', {}, { auth: false });
+      if (!k) { // first phone ever: the push function makes the keys
+        const r = await fetch(`${SB.url.replace(/\/$/, '')}/functions/v1/push`, { method: 'POST',
+          headers: { apikey: SB.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ init: true }) });
+        k = (await r.json().catch(() => ({}))).public_key;
+      }
+      if (!k) throw new Error('Alerts aren’t set up on the server yet (the push function).');
+      return k;
+    },
+    // Must run from a tap (iPhone).
+    async enable() {
+      const st = await ServTek.push.state();
+      if (st === 'homescreen') throw new Error('On iPhone, add ServTek to your home screen first (Share → Add to Home Screen), then open it from there.');
+      if (st === 'unsupported') throw new Error('This browser can’t get alerts.');
+      if (st === 'blocked') throw new Error('Alerts are blocked for ServTek. Allow them in this phone’s settings (Notifications → ServTek).');
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('Alerts weren’t allowed.');
+      const reg = await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(await ServTek.push.publicKey()) });
+      await ServTek.rpc('st_push_subscribe', subJson(sub));
+      localStorage.removeItem(PUSH_DISMISS);
+    },
+    async disable() {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && await reg.pushManager.getSubscription();
+      if (!sub) return;
+      try { await ServTek.rpc('st_push_unsubscribe', { p_endpoint: sub.endpoint }); } catch {}
+      await sub.unsubscribe();
+    },
+    test: () => ServTek.rpc('st_push_test'),
+    // Each page load: tie this phone's alerts to whoever is logged in on it now.
+    async refresh() {
+      try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = reg && await reg.pushManager.getSubscription();
+        if (sub) await ServTek.rpc('st_push_subscribe', subJson(sub));
+      } catch {}
+    },
+    // A small bar at the top inviting staff to turn alerts on (or, on iPhone in Safari, to add to the home screen).
+    async offer() {
+      if (localStorage.getItem(PUSH_DISMISS) || document.getElementById('push-offer')) return;
+      const st = await ServTek.push.state();
+      if (st !== 'off' && st !== 'homescreen') return;
+      const el = document.createElement('div'); el.id = 'push-offer'; el.className = 'push-offer';
+      el.innerHTML = st === 'homescreen'
+        ? `<span>Get alerts on this phone: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ServTek from there.</span>
+           <button type="button" class="btn-plain" data-no>not now</button>`
+        : `<span>Get an alert on this phone when something needs you.</span>
+           <button type="button" class="btn-small slate" data-on>Turn On Alerts</button><button type="button" class="btn-plain" data-no>not now</button>`;
+      document.body.prepend(el);
+      el.onclick = async e => {
+        if (e.target.closest('[data-no]')) { localStorage.setItem(PUSH_DISMISS, '1'); el.remove(); }
+        else if (e.target.closest('[data-on]')) {
+          try { await ServTek.push.enable(); el.remove(); flashMsg('ok', 'alerts are on for this phone.', null, 3000); }
+          catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
+        }
+      };
+    },
+    // The "phone alerts" part of the settings card.
+    async mount(box) {
+      const draw = async () => {
+        const st = await ServTek.push.state();
+        box.innerHTML = `<div class="k-label">phone alerts</div>` + ({
+          on: `<p class="note">on for this phone.</p><div class="small-row"><button type="button" class="btn-small" data-p="test">send a test</button><button type="button" class="btn-small" data-p="off">turn off</button></div>`,
+          off: `<p class="note">get an alert when something needs you, even with ServTek closed.</p><div class="small-row"><button type="button" class="btn-small slate" data-p="on">Turn On Alerts</button></div>`,
+          blocked: `<p class="note">blocked. allow them in this phone’s settings: Notifications → ServTek.</p>`,
+          homescreen: `<p class="note">on iPhone: tap Share, then Add to Home Screen, and open ServTek from there to turn alerts on.</p>`,
+          unsupported: `<p class="note">this browser can’t get alerts.</p>`,
+        })[st];
+      };
+      box.onclick = async e => {
+        const a = e.target.closest('[data-p]')?.dataset.p; if (!a) return;
+        try {
+          if (a === 'on') { await ServTek.push.enable(); flashMsg('ok', 'alerts are on for this phone.', null, 3000); }
+          else if (a === 'off') await ServTek.push.disable();
+          else if (a === 'test') { await ServTek.push.test(); flashMsg('ok', 'test sent. it can take a few seconds.', null, 3000); }
+        } catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
+        draw();
+      };
+      await draw();
+    },
+  };
+
+  // Bartender iPads: keep the screen on while ServTek is open (also set the iPad's Auto-Lock to Never).
+  ServTek.keepAwake = function () {
+    if (!('wakeLock' in navigator)) return;
+    let lock = null;
+    const grab = async () => { if (document.visibilityState !== 'visible' || (lock && !lock.released)) return; try { lock = await navigator.wakeLock.request('screen'); } catch {} };
+    document.addEventListener('visibilitychange', grab);
+    document.addEventListener('pointerdown', grab, { passive: true }); // some browsers need a tap first
+    grab();
   };
 
   ServTek.logout = async () => { try { await ServTek.rpc('st_logout', {}, { timeoutMs: 3000 }); } catch {} ServTek.clearSession(); location.replace('index.html'); };

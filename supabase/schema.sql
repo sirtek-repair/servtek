@@ -1512,6 +1512,247 @@ begin
   return st_demo_session(rid);
 end $$;
 
+-- ---------- push notifications ----------
+-- Phones that turned on alerts get a notification when something needs them, even with ServTek closed or the phone
+-- locked: runners (host needs), the host (runner needs a server), the busser (bar needs), whoever a nudge is for, and
+-- managers (late requests). Bartenders never get them: the bar iPad stays on screen.
+-- How it flows: a request is sent / nudged / goes late → a row in st_push_outbox → pg_net wakes the "push" Edge
+-- Function → it sends the notification to every phone logged in on that dashboard at that restaurant.
+do $$ begin create extension if not exists pg_net;
+exception when others then raise notice 'pg_net is not available here: push notifications need it on Supabase'; end $$;
+
+insert into st_settings (key, value) values ('push_url', '"https://lnokyqzdncnvqpuvotpt.supabase.co/functions/v1/push"')
+  on conflict (key) do nothing;
+
+-- One row per phone (its push address), tied to the login on it: logging out or the 12-hour logout stops its alerts.
+create table if not exists st_push_subs (
+  endpoint      text primary key,
+  p256dh        text not null,
+  auth          text not null,
+  session_token text references st_sessions(token) on delete cascade,
+  staff_id      bigint references st_staff(id) on delete cascade,
+  restaurant_id bigint references st_restaurants(id) on delete cascade,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists st_push_subs_session on st_push_subs (session_token);
+alter table st_push_subs enable row level security;
+
+create table if not exists st_push_outbox (
+  id            bigserial primary key,
+  restaurant_id bigint not null references st_restaurants(id) on delete cascade,
+  target_role   text not null,                 -- the dashboard to notify
+  only_staff    bigint,                        -- just this person (a nudge on a runner's own request)
+  only_token    text,                          -- just this phone (a test)
+  title         text not null,
+  body          text not null,
+  url           text not null,
+  tag           text,
+  created_at    timestamptz not null default now(),
+  sent_at       timestamptz
+);
+alter table st_push_outbox add column if not exists grp text;   -- joins the items of one send into one alert
+create index if not exists st_push_outbox_open on st_push_outbox (id) where sent_at is null;
+alter table st_push_outbox enable row level security;
+
+-- The signing keys (VAPID). Made by the Edge Function the first time it runs; the private key never leaves Supabase.
+create table if not exists st_push_keys (
+  id          int primary key default 1 check (id = 1),
+  public_key  text not null,
+  private_jwk jsonb not null,
+  created_at  timestamptz not null default now()
+);
+alter table st_push_keys enable row level security;
+
+-- "2 × Ice", "Large side plates x4, Salt x2", "Check" (as the screens show it)
+create or replace function st_push_label(r st_requests) returns text
+language sql stable set search_path = public as $$
+  select case when coalesce(r.quantity, 1) > 1 or (r.target_role = 'busser' and r.item_text !~ '\d')
+              then coalesce(r.quantity, 1) || ' × ' else '' end || r.item_text;
+$$;
+-- "T7", "outdoor", "window side"
+create or replace function st_push_where(r st_requests) returns text
+language sql stable security definer set search_path = public as $$
+  select nullif(concat_ws(' · ',
+    upper(r.seat),
+    case when r.seat is null and r.section is not null then
+      (select s->>'label' from st_restaurants x, jsonb_array_elements(x.floor->'sections') s where x.id = r.restaurant_id and s->>'id' = r.section limit 1) end,
+    case when r.target_role in ('busser', 'bartender') and r.side is not null then
+      lower((select x.floor->'sides'->r.side->>'label' from st_restaurants x where x.id = r.restaurant_id)) end), '');
+$$;
+
+-- Wake the Edge Function (after this transaction commits). Never blocks or fails a request.
+create or replace function st_push_wake() returns void
+language plpgsql security definer set search_path = public as $$
+declare u text := (select value #>> '{}' from st_settings where key = 'push_url');
+begin
+  if coalesce(u, '') = '' or not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                          where n.nspname = 'net' and p.proname = 'http_post') then return; end if;
+  execute 'select net.http_post(url := $1, body := ''{}''::jsonb, headers := ''{"Content-Type":"application/json"}''::jsonb)' using u;
+exception when others then null;
+end $$;
+
+-- New requests: runners (host needs), host (runner needs a server), busser (bar needs, one alert per bar side).
+create or replace function st_push_on_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare g record; any_ boolean := false;
+begin
+  -- one alert per send: items added in the same transaction (a bartender's supply list) join the same alert
+  for g in
+    select n.restaurant_id rid,
+           case n.target_role when 'run' then 'runner' else n.target_role end as role_,
+           n.target_role || ':' || coalesce(case when n.target_role = 'busser' then max(n.side) end, '') as grp,
+           case n.target_role when 'run' then 'Host needs'
+                              when 'host' then 'Runner needs a server'
+                              else 'Bar needs' || coalesce(' · ' || lower((select x.floor->'sides'->max(n.side)->>'label' from st_restaurants x where x.id = n.restaurant_id)), '') end as title,
+           string_agg(st_push_label(n) || case when n.target_role = 'host' then coalesce(' · ' || st_push_where(n), '') else '' end, ', ' order by n.id) as body,
+           case n.target_role when 'run' then 'runner.html' when 'host' then 'host.html' else 'busser.html' end as url,
+           'req-' || min(n.id) as tag
+    from new_rows n
+    where n.target_role in ('run', 'host', 'busser') and n.status <> 'cancelled'
+    group by n.restaurant_id, n.target_role, case when n.target_role = 'busser' then n.side end
+  loop
+    any_ := true;
+    update st_push_outbox set body = left(body || ', ' || g.body, 300)
+      where restaurant_id = g.rid and grp = g.grp and created_at = now() and sent_at is null;
+    if not found then
+      insert into st_push_outbox (restaurant_id, target_role, grp, title, body, url, tag)
+        values (g.rid, g.role_, g.grp, g.title, left(g.body, 300), g.url, g.tag);
+    end if;
+  end loop;
+  if any_ then perform st_push_wake(); end if;
+  return null;
+end $$;
+drop trigger if exists st_push_insert on st_requests;
+create trigger st_push_insert after insert on st_requests referencing new table as new_rows
+  for each statement execute function st_push_on_insert();
+
+-- A nudge: whoever the request waits on (a runner's own logged request: just that runner). Never the bar.
+create or replace function st_push_on_nudge() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare screen text := case new.target_role when 'run' then 'runner' else new.target_role end;
+begin
+  if new.nudged_at is null or new.nudged_at is not distinct from old.nudged_at or screen = 'bartender' then return null; end if;
+  insert into st_push_outbox (restaurant_id, target_role, only_staff, title, body, url, tag)
+  values (new.restaurant_id, screen, case when new.target_role = 'runner' then new.created_by end,
+          'Nudge from ' || coalesce((select display_name from st_staff where id = new.nudged_by), 'the manager'),
+          left(st_push_label(new) || coalesce(' · ' || st_push_where(new), ''), 300), screen || '.html', 'nudge-' || new.id);
+  perform st_push_wake();
+  return null;
+end $$;
+drop trigger if exists st_push_nudge on st_requests;
+create trigger st_push_nudge after update of nudged_at on st_requests
+  for each row execute function st_push_on_nudge();
+
+-- Requests that just went late (3 minutes): the managers.
+create or replace function st_push_on_late() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into st_push_outbox (restaurant_id, target_role, title, body, url, tag)
+  select n.restaurant_id, 'manager',
+         case when count(*) = 1 then 'Late request' else count(*) || ' late requests' end,
+         left(string_agg(st_push_label(n) || coalesce(' · ' || st_push_where(n), ''), ', ' order by n.id), 300),
+         'manager.html', 'late-' || min(n.id)
+  from new_rows n join old_rows o on o.id = n.id
+  where o.escalated_at is null and n.escalated_at is not null and n.status <> 'cancelled'
+  group by n.restaurant_id;
+  if found then perform st_push_wake(); end if;
+  return null;
+end $$;
+drop trigger if exists st_push_late on st_requests;
+create trigger st_push_late after update on st_requests referencing old table as old_rows new table as new_rows
+  for each statement execute function st_push_on_late();
+
+-- This phone: turn alerts on (or re-tie them to the login now on it).
+create or replace function st_push_subscribe(p_token text, p_endpoint text, p_p256dh text, p_auth text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token);
+  if p_endpoint is null or length(p_endpoint) > 1000
+     or p_endpoint !~ '^https://([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)/' then
+    perform st_err('ST400', 'This browser’s push address isn’t supported');
+  end if;
+  if coalesce(length(p_p256dh), 0) not between 80 and 100 or coalesce(length(p_auth), 0) not between 16 and 32 then
+    perform st_err('ST400', 'Bad push keys');
+  end if;
+  insert into st_push_subs (endpoint, p256dh, auth, session_token, staff_id, restaurant_id)
+    values (p_endpoint, p_p256dh, p_auth, p_token, a.staff_id, a.rid)
+    on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, session_token = excluded.session_token,
+      staff_id = excluded.staff_id, restaurant_id = excluded.restaurant_id, updated_at = now();
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function st_push_unsubscribe(p_token text, p_endpoint text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token);
+  delete from st_push_subs where endpoint = p_endpoint and staff_id = a.staff_id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function st_push_public_key() returns text
+language sql stable security definer set search_path = public as $$ select public_key from st_push_keys where id = 1; $$;
+
+-- "send a test" to this phone (5 per 10 minutes)
+create or replace function st_push_test(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token);
+  if not exists (select 1 from st_push_subs where session_token = p_token) then perform st_err('ST409', 'Turn on alerts on this phone first'); end if;
+  if (select count(*) from st_push_outbox where only_token = p_token and created_at > now() - interval '10 minutes') >= 5 then
+    perform st_err('ST429', 'Too many tests. Try again in a few minutes.');
+  end if;
+  insert into st_push_outbox (restaurant_id, target_role, only_token, title, body, url, tag)
+    values (a.rid, coalesce(a.role, 'none'), p_token, 'ServTek alerts are on',
+            'Requests that need you will show up like this.', coalesce(nullif(a.role, 'bartender'), 'index') || '.html', 'test');
+  perform st_push_wake();
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ----- for the Edge Function only (service role) -----
+-- Take up to p_limit unsent alerts (newer than 10 minutes), each with the phones to send it to.
+create or replace function st_push_claim(p_limit int default 50) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare out jsonb;
+begin
+  delete from st_push_outbox where created_at < now() - interval '2 days';
+  with c as (
+    update st_push_outbox o set sent_at = now()
+    where o.id in (select id from st_push_outbox where sent_at is null and created_at > now() - interval '10 minutes'
+                   order by id limit greatest(1, least(coalesce(p_limit, 50), 200)) for update skip locked)
+    returning o.*)
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', c.id,
+      'payload', jsonb_build_object('title', c.title, 'body', c.body, 'url', c.url, 'tag', c.tag),
+      'subs', (select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
+               from st_push_subs s join st_sessions ss on ss.token = s.session_token
+               where ss.ended_at is null and ss.expires_at > now() and s.restaurant_id = c.restaurant_id
+                 and case when c.only_token is not null then ss.token = c.only_token
+                          else ss.role = c.target_role and ss.role <> 'bartender' and (c.only_staff is null or ss.staff_id = c.only_staff) end))
+    order by c.id), '[]'::jsonb) into out
+  from c;
+  return out;
+end $$;
+
+-- Phones the push service says are gone (uninstalled, alerts turned off).
+create or replace function st_push_gone(p_endpoints text[]) returns void
+language sql security definer set search_path = public as $$ delete from st_push_subs where endpoint = any (p_endpoints); $$;
+
+create or replace function st_push_keys_get() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('public_key', public_key, 'private_jwk', private_jwk) from st_push_keys where id = 1;
+$$;
+-- First run only: keeps the keys already there if two runs race.
+create or replace function st_push_keys_set(p_public text, p_private jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into st_push_keys (id, public_key, private_jwk) values (1, p_public, p_private) on conflict (id) do nothing;
+  return st_push_keys_get();
+end $$;
+
 -- ---------- permissions ----------
 -- Functions are callable by everyone by default in Postgres; lock all down, then open only the API.
 revoke all on all functions in schema public from public;
@@ -1532,12 +1773,19 @@ do $$ begin
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
       st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text), st_demo_start(), st_demo_join(text),
+      st_push_subscribe(text,text,text,text), st_push_unsubscribe(text,text), st_push_public_key(), st_push_test(text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
       st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
       st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text)
       to anon, authenticated';
+  end if;
+end $$;
+-- The push Edge Function calls these with the service role (never the app).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant execute on function st_push_claim(int), st_push_gone(text[]), st_push_keys_get(), st_push_keys_set(text,jsonb) to service_role';
   end if;
 end $$;
 -- st_bootstrap_manager and st_owner_setup stay callable only from the SQL editor (database owner).

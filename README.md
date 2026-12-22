@@ -34,6 +34,7 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 4. **Connect the app to Supabase:** edit [`public/supabase-config.js`](public/supabase-config.js) and fill in the project **URL** and **anon (public) key** from Supabase → Project Settings → API. Never put the `service_role` key there.
 5. **Turn on GitHub Pages:** repo → Settings → Pages → Source: **GitHub Actions**. Every push to `main` publishes the app to `https://<owner>.github.io/servtek/`.
 6. Log in with the manager PIN and add staff in **Manager → Staff**.
+7. **Phone alerts (push notifications):** Supabase → Edge Functions → **Deploy a new function** → **Via Editor** → name it `push` → paste all of [`supabase/functions/push/index.ts`](supabase/functions/push/index.ts) → Deploy. Then open the function's settings and turn **off** "Verify JWT" (the database calls it without a login; all it can do is send alerts already waiting). Nothing secret to copy: Supabase gives the function its own keys, and it makes the signing keys itself the first time a phone turns alerts on.
 
 ## Owner screen (SiR Tek)
 
@@ -71,6 +72,7 @@ Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and
 - **Timestamps** come from the Supabase database clock (`now()`), never a device.
 - **Live updates:** each screen checks in with Supabase every few seconds (that's also how the app knows a bar iPad is logged in, for COVERING). After any change, a Supabase Realtime ping makes other screens refresh immediately.
 - **Connection lost:** if check-ins fail, a red banner shows, sending/DONE/DISPATCH are disabled, and the last loaded list stays on screen. Sends carry a unique key, so a retry never creates a duplicate.
+- **Phone alerts:** runners, host, busser and managers can tap **Turn On Alerts** (a bar at the top of their screen, or settings). Then their phone shows a notification, even with ServTek closed or locked: runners when the host needs something, the host when a runner needs a server, the busser when the bar needs supplies, whoever a nudge is for, and managers when a request goes late (3 minutes). Alerts go to phones logged in on that dashboard; logging out (or the 12-hour logout) stops them. On iPhone they need iOS 16.4+ and ServTek added to the home screen (Share → Add to Home Screen) and opened from there. Bartenders don't get alerts: the bar iPad keeps its screen on while ServTek is open (also set the iPad's **Settings → Display & Brightness → Auto-Lock → Never**).
 - **Reports** (average, nearest-rank p90, by flow/section/side/hour block/person), and CSV export are computed in the manager's browser from the night's rows. A "night" runs 5 a.m. to 5 a.m. local time.
 
 ## Layout
@@ -89,8 +91,10 @@ public/                 the web app (published to GitHub Pages)
   config/               editable config files
   js/                   screen code; compose.js = type-or-speak box; reports.js = report math; match.js = drink matching; speech.js = MIC
   supabase-config.js    Supabase URL + anon key
+  sw.js                 background script: shows phone alerts, opens the right screen when one is tapped
   vendor/supabase.js    Supabase browser library (copied from npm)
 supabase/schema.sql     database tables, security and functions
+supabase/functions/push  Edge Function that sends phone alerts (Web Push)
 dev/server.js           local development / tests only: serves public/ and stands in for Supabase's API
 test/                   automated tests (need a local Postgres)
 ```

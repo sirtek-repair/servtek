@@ -231,6 +231,7 @@
   // ---------- startup ----------
   (async function init() {
     const me = await ServTek.requirePage('manager');
+    ServTek.push.mount(document.getElementById('mgr-push')).catch(() => {});
     myId = me.id;
     $('me-name').textContent = me.display_name;
     $('me-rest').textContent = me.restaurant?.name || '';

@@ -497,3 +497,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .act-nudge { background: transparent; color: var(--slate); border: 1px solid var(--slate); }
 .req.late .act-done { background: var(--slate); color: var(--slate-ink); }
 .req.late .act-nudge { color: #fff; border-color: rgba(255, 255, 255, .7); }
+
+/* phone alerts: invite bar at the top, settings box */
+.push-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; background: var(--slate-tint);
+  border-bottom: 1px solid var(--slate); color: var(--text, #f4f4f5); font-size: 14px; }
+.push-offer span { flex: 1 1 220px; }
+.push-offer .btn-plain, .push-offer .btn-small { width: auto; flex: 0 0 auto; margin: 0; padding: 8px 12px; min-height: 0; }
+.push-offer .btn-plain { border: 0; }
+.push-box { margin: 12px 0 4px; }
+.push-box .note { margin: 4px 0 8px; }
+.btn-small.slate { background: var(--slate); border-color: var(--slate); color: var(--slate-ink, #0c0c0e); }
