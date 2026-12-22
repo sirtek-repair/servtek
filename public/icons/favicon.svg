@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><defs><linearGradient id="gs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4a262"/><stop offset=".45" stop-color="#a3823f"/><stop offset="1" stop-color="#7f6330"/></linearGradient><linearGradient id="gh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8e4" stop-opacity=".28"/><stop offset=".48" stop-color="#fff8e4" stop-opacity="0"/></linearGradient></defs><rect width="512" height="512" fill="url(#gs)"/><rect width="512" height="512" fill="url(#gh)"/>
+<defs><clipPath id="c"><circle cx="255.5" cy="255.5" r="192.0"/></clipPath>
+<clipPath id="t"><rect x="0" y="0" width="344.63" height="255.5"/><rect x="166.37" y="255.5" width="345.63" height="256.0"/></clipPath></defs>
+<g fill="none" stroke="#0c0c0e" stroke-width="24" stroke-linejoin="miter" stroke-miterlimit="10">
+<circle cx="255.5" cy="255.5" r="180.0"/>
+<g clip-path="url(#c)"><g clip-path="url(#t)"><path d="M85.53 196.25 L340.70 196.25 M168.04 98.18 L340.70 196.25 L170.30 314.75 L342.96 412.82 M170.30 314.75 L425.47 314.75"/></g></g>
+</g></svg>
