@@ -313,7 +313,7 @@
   // all restaurants: every location added together, one line in ServTek gold.
   // compare: any combination of restaurants (up to 4 at once, so each keeps its own line color); one = that location alone.
   let view = 'all', chosen = null;
-  const ALL_COLOR = '#bb9754', MAX_PICK = 4;
+  const ALL_COLOR = '#a3823f', MAX_PICK = 4;
   $('view').addEventListener('click', e => {
     const b = e.target.closest('[data-view]'); if (!b) return;
     view = b.dataset.view; document.querySelectorAll('#view [data-view]').forEach(x => x.classList.toggle('on', x === b)); renderTrends();
