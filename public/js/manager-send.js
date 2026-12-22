@@ -36,7 +36,7 @@
     $('send-text-label').textContent = S.dest === 'bartender' ? 'drink' : S.dest === 'busser' ? 'something else?' : 'request';
     compose.setDrinks(S.dest === 'bartender' ? c.drinks : null);
     const total = Object.values(S.counts).reduce((a, b) => a + b, 0);
-    const to = { bartender: 'send to bartender', busser: `send to busser${total ? ` (${total})` : ''}`, host: 'send to host' }[S.dest] || 'send';
+    const to = { bartender: 'Send To Bartender!', busser: `Send To Busser${total ? ` (${total})` : ''}!`, host: 'Send To Host!' }[S.dest] || 'Send!';
     $('msend').disabled = !connected() || S.sending;
     $('msend').textContent = S.sending ? 'sending…' : connected() ? to : 'not connected — can’t send';
   }

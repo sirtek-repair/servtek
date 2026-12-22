@@ -7,7 +7,6 @@
   const $ = id => document.getElementById(id);
   let snap = null, config = null, connected = false, sending = false;
   const counts = {};   // supply name → quantity picked
-  let otherQty = 1;
   const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
   const compose = createComposer('sup', { onFlash: m => flash(m, 'info') });
   const sideLabel = id => config?.sides[id]?.label || id;
@@ -22,10 +21,9 @@
         ${n ? `<span class="qty">×${n}</span><span class="minus" role="button" tabindex="0" data-step="${ServTek.esc(name)}" data-d="-1" aria-label="one less">−</span>` : ''}
       </button>`;
     }).join('');
-    $('other-qty').innerHTML = stepper('__other', otherQty).replace(/disabled/, otherQty > 1 ? '' : 'disabled');
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     $('send-sup').disabled = !connected || sending;
-    $('send-sup').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : total ? `send to busser (${total})` : 'send to busser';
+    $('send-sup').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : total ? `Send To Busser (${total})!` : 'Send To Busser!';
   }
   function render() {
     if (!snap || !config) return;
@@ -47,8 +45,7 @@
     if (add) { const k = add.dataset.add; counts[k] = Math.min(99, (counts[k] || 0) + 1); renderSupplies(); return; }
     const b = e.target.closest('[data-step]'); if (!b) return;
     const key = b.dataset.step, d = Number(b.dataset.d);
-    if (key === '__other') otherQty = Math.min(99, Math.max(1, otherQty + d));
-    else counts[key] = Math.min(99, Math.max(0, (counts[key] || 0) + d));
+    counts[key] = Math.min(99, Math.max(0, (counts[key] || 0) + d));
     renderSupplies();
   });
 
@@ -58,9 +55,9 @@
       const res = await ServTek.rpc('st_create_supplies', { p_items: items, p_client_key: key, p_side: null, p_transcript_raw: transcript });
       ServTek.notifyChanged();
       for (const k of Object.keys(counts)) delete counts[k];
-      otherQty = 1; compose.reset();
+      compose.reset();
       const ids = res.requests.map(r => r.id);
-      flashMsg('ok', `sent to busser: ${items.map(i => `${i.quantity} × ${ServTek.esc(i.item_text)}`).join(', ')}`,
+      flashMsg('ok', `sent to busser: ${items.map(i => config.supplies.includes(i.item_text) ? `${i.quantity} × ${ServTek.esc(i.item_text)}` : ServTek.esc(i.item_text)).join(', ')}`,
         { label: 'undo', run: () => undoRequest(ids) }, res.undo_ms || 10000);
     } catch (e) {
       flashMsg('bad', e.network ? 'not sent — no connection.' : `not sent — ${ServTek.esc(e.message)}`,
@@ -73,7 +70,7 @@
     compose.stop();
     const items = config.supplies.filter(n => counts[n]).map(n => ({ item_text: n, quantity: counts[n] }));
     const other = compose.value();
-    if (other) items.push({ item_text: other, quantity: otherQty });
+    if (other) items.push({ item_text: other, quantity: 1 });
     if (!items.length) { flash('tap what you need (tap again for more), or type / dictate it.', 'info', 2500); return; }
     sendSupplies(items, ServTek.newKey(), other ? compose.transcript() : null);
   });

@@ -478,3 +478,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   font-family: Georgia, 'Times New Roman', serif; letter-spacing: .01em;
 }
 .send small { font-family: 'Montserrat', sans-serif; letter-spacing: normal; }
+/* host: − on a picked quick hit */
+.host-presets button .less { position: absolute; top: 0; left: 0; width: 34px; height: 100%; display: flex; align-items: center; justify-content: center;
+  font-size: 22px; font-weight: 500; color: var(--slate-ink); border-right: 1px solid rgba(12, 12, 14, .18); border-radius: var(--radius) 0 0 var(--radius); }
+.host-presets button .less[hidden] { display: none; }
+.host-presets button.on { padding-left: 34px; }
+/* send buttons: bigger, Each Word Capitalized, with ! (the small line under stays lowercase) */
+.send { font-size: 21px; text-transform: none; }
+.send small { text-transform: lowercase; }

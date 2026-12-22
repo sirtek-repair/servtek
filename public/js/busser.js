@@ -11,7 +11,7 @@
     $('sides').innerHTML = Object.entries(config.sides).map(([id, s]) =>
       `<button type="button" data-side="${ServTek.esc(id)}" class="${id === side ? 'selected' : ''}">${ServTek.esc(s.label)}<small>${ServTek.esc(barName(id))}</small></button>`).join('');
     $('send').disabled = !connected || sending;
-    $('send').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : 'send to bartender';
+    $('send').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : 'Send To Bartender!';
   }
   // Who is on that bar right now (or which side is covering it).
   function barName(id) {

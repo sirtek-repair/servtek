@@ -27,8 +27,8 @@
     $('pick-first').classList.toggle('hidden', !!ready());
     const ok = connected && !sending;
     $('send').disabled = !ok; $('log').disabled = !ok;
-    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'needs a server<small>send to host</small>';
-    $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll handle it<small>log it</small>';
+    $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'Needs A Server!<small>send to host</small>';
+    $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll Handle It.<small>log it</small>';
   }
   let me = null, seenRuns = null;
   const runs = () => snap.requests.filter(r => r.target_role === 'run');

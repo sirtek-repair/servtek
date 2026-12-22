@@ -330,7 +330,12 @@
 
   // ---------- request display ----------
   // "2 × Ice" for supplies (always with a count), "Margarita" otherwise unless quantity > 1.
-  ServTek.itemLabel = r => ((r.target_role === 'busser' || (r.quantity || 1) > 1) ? `${r.quantity || 1} × ` : '') + r.item_text;
+  // A typed supply that already says how many ("2 bar mats") isn't shown as "1 × 2 bar mats".
+  ServTek.itemLabel = r => {
+    const q = r.quantity || 1;
+    const count = q > 1 || (r.target_role === 'busser' && !/\d/.test(r.item_text || ''));
+    return (count ? `${q} × ` : '') + r.item_text;
+  };
   // Where it is for: section + seat for runner requests, the bar side otherwise.
   ServTek.where = r => {
     if (r.target_role === 'run' && !r.section) return 'to host stand';

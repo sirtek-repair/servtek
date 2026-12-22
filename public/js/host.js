@@ -16,7 +16,7 @@
 
   function render() {
     $('hsend').disabled = !connected || !!sending;
-    $('hsend').textContent = !connected ? 'not connected' : sending ? 'sending…' : 'send to runner';
+    $('hsend').textContent = !connected ? 'not connected' : sending ? 'sending…' : 'Send To Runner!';
     if (!snap || !config) return;
     const rows = incoming();
     const late = rows.filter(isLate).length, waiting = rows.filter(r => !r.dispatched_at).length;
@@ -49,6 +49,9 @@
     b.classList.toggle('on', n > 0);
     let badge = b.querySelector('.n'); if (!badge) { badge = document.createElement('span'); badge.className = 'n'; b.appendChild(badge); }
     badge.textContent = n > 1 ? `×${n}` : '';
+    let less = b.querySelector('.less');
+    if (!less) { less = document.createElement('span'); less.className = 'less'; less.setAttribute('role', 'button'); less.setAttribute('aria-label', 'one less'); less.textContent = '−'; b.appendChild(less); }
+    less.hidden = !n;
   });
   const typeOf = () => {
     const types = new Set([...taps.keys()].map(f => document.querySelector(`.host-ask [data-fill="${f}"]`)?.dataset.type));
@@ -58,6 +61,14 @@
   document.querySelector('.host-ask .presets').addEventListener('click', e => {
     const b = e.target.closest('[data-fill]'); if (!b) return;
     compose.stop();
+    if (e.target.closest('.less')) {   // take one off; at zero it leaves the list
+      const n = (taps.get(b.dataset.fill) || 0) - 1;
+      if (n > 0) taps.set(b.dataset.fill, n); else taps.delete(b.dataset.fill);
+      $('hreq-text').value = taps.size ? built() + extra : extra.trim();
+      if (!taps.size) extra = '';
+      presetType = typeOf(); markPreset();
+      return;
+    }
     if (!taps.size) { extra = $('hreq-text').value.trim() ? ' ' + $('hreq-text').value.trim() : ''; }
     taps.set(b.dataset.fill, Math.min(20, (taps.get(b.dataset.fill) || 0) + 1));
     $('hreq-text').value = built() + extra; presetType = typeOf();
