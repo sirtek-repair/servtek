@@ -472,3 +472,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .supply.tap-add .minus { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 10px;
   background: var(--surface2); border: 1px solid var(--border); font-size: 24px; color: var(--text); }
 .supply.tap-add:active { transform: scale(.98); }
+/* send and action buttons use the ServTek serif (Georgia), like the headings */
+.btn-primary, .send, .send.self, .dash-btn, .act-done, .act-dispatch, .act-nudge, .toolbar a.btn.primary, .invite-form button,
+.staff-form button:not(.btn-plain), .staff-card button:not(.btn-plain), #demo-start {
+  font-family: Georgia, 'Times New Roman', serif; letter-spacing: .01em;
+}
+.send small { font-family: 'Montserrat', sans-serif; letter-spacing: normal; }
