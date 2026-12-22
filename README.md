@@ -79,7 +79,7 @@ Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and
 ## Logo and look
 
 - **Inside the app** (header, login screen): the white line logo on a see-through background (`public/icons/line-logo.png`). No gold or slate logo backgrounds inside the app.
-- **App icon, favicon, phone alerts, splash screen:** dark lines on gold (`public/icons/app-icon-*.png`, `favicon-*.png`, `public/icons/splash/`). The small sizes use slightly thicker lines so the logo reads at 60px. The iPhone/iPad splash screen is the gold icon centred on the app background, with no text and no animation.
+- **App icon, favicon, phone alerts, splash screen:** dark lines on gold (`public/icons/app-icon-*.png`, `favicon-*.png`, `public/icons/splash/`). The small sizes use slightly thicker lines so the logo reads at 60px. The splash screen (when opened from the home screen) is drawn by the app: the gold icon centred on the app background with the faint logo pattern, no text and no animation, for about 1.5 seconds once per launch. It fits any phone or iPad.
 - **Texture:** a fine film grain on the base background only, behind everything; cards and lists keep solid colours. The login screen also shows a faint repeat of the line logo. Adjust in `public/css/app.css`: `--grain-opacity` (default 3%) and `--motif-opacity` (default 4%), both capped at 5%.
 
 ## Layout
