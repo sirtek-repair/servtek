@@ -353,3 +353,9 @@ body.runner .presets { margin-top: 10px; }
 .table-view { margin: 6px 0 20px; color: var(--muted); }
 .table-view summary { cursor: pointer; padding: 8px 0; }
 .staff-form select, .floor-edit select { text-transform: none; }
+.owner-page .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }
+.chip { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 8px 14px; font-weight: 600; text-transform: none; display: inline-flex; align-items: center; }
+.chip.on { background: var(--surface2); color: var(--text); border-color: #55555c; }
+.chip:disabled { opacity: .4; }
+.chip small { font-weight: 400; margin-left: 4px; }

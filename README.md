@@ -42,7 +42,7 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 `https://sirtek-repair.github.io/servtek/admin.html`: the owner account, which belongs to no restaurant and has no dashboards. It logs in with a **name and password** (12+ characters; 10 wrong tries in 15 minutes pause it; logins last 12 hours).
 
 - **restaurants:** every restaurant at a glance (who's on now, staff, requests, average time to done and % late over 7 days), add a restaurant, and open one to manage its **staff** (including its first manager), **floor**, **wi-fi**, a **night report** with CSV, and its **name / on-off** (off logs everyone there out; nothing is deleted).
-- **trends:** each restaurant by week or by night: average time to done, % late and number of requests, plus how much faster it has become (first 2 weeks vs last 2 finished weeks).
+- **trends:** by week or by night: average time to done, % late and number of requests, plus how much faster it has become (first 2 vs last 2 finished weeks). **All restaurants** adds every location together into one line; **compare** shows any combination of restaurants side by side (up to 4 at once; pick one to see that location alone).
 - **change log:** everything changed from the owner screen.
 
 Create the owner (or reset its password) in the SQL Editor:

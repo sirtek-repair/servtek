@@ -236,40 +236,85 @@
       avg: done ? bs.reduce((a, b) => a + (b.avg_done_sec != null ? b.avg_done_sec * b.done : 0), 0) / done : null,
     };
   }
+  // all restaurants: every location added together, one line in ServTek gold.
+  // compare: any combination of restaurants (up to 4 at once, so each keeps its own line color); one = that location alone.
+  let view = 'all', chosen = null;
+  const ALL_COLOR = '#bb9754', MAX_PICK = 4;
+  $('view').addEventListener('click', e => {
+    const b = e.target.closest('[data-view]'); if (!b) return;
+    view = b.dataset.view; document.querySelectorAll('#view [data-view]').forEach(x => x.classList.toggle('on', x === b)); renderTrends();
+  });
+  $('pick').addEventListener('click', e => {
+    const b = e.target.closest('[data-pick]'); if (!b || b.disabled) return;
+    const c = b.dataset.pick;
+    if (chosen.has(c)) chosen.delete(c); else if (chosen.size < MAX_PICK) chosen.add(c);
+    renderTrends();
+  });
+  // Adds restaurants' weekly / nightly numbers together. p90 and host dispatch can't be added up, so they're left out.
+  function combine(list) {
+    const by = new Map();
+    for (const r of list) for (const b of r.buckets) {
+      const t = by.get(b.start) || { start: b.start, requests: 0, done: 0, late: 0, doneSec: 0, timed: 0, current: false, avg_done_sec: null, p90_done_sec: null, avg_host_dispatch_sec: null };
+      t.requests += b.requests; t.done += b.done; t.late += b.late; t.current = t.current || b.current;
+      if (b.avg_done_sec != null) { t.doneSec += b.avg_done_sec * b.done; t.timed += b.done; }
+      by.set(b.start, t);
+    }
+    return [...by.values()].sort((a, b) => (a.start < b.start ? -1 : 1)).map(t => ({ ...t, avg_done_sec: t.timed ? t.doneSec / t.timed : null }));
+  }
   async function loadTrends() {
     try { trends = await call('st_owner_trends', { p_unit: unit, p_count: unit === 'week' ? 12 : 30 }); }
     catch (e) { flash(`couldn’t load: ${esc(e.message)}`); return; }
-    const all = trends.restaurants.map((r, i) => ({ ...r, color: COLORS[i] || '#8a8a8a' }));
+    renderTrends();
+  }
+  function renderTrends() {
+    if (!trends) return;
+    // each restaurant keeps the same color whatever is chosen (its place in the list of restaurants)
+    const all = trends.restaurants.map((r, i) => ({ ...r, color: COLORS[i % COLORS.length] }));
     const withData = all.filter(r => r.buckets.length);
+    if (!chosen) chosen = new Set(withData.slice(0, MAX_PICK).map(r => r.code));
+    $('pick').classList.toggle('hidden', view !== 'compare');
+    $('pick').innerHTML = `<span class="note">compare:</span>` + all.map(r => {
+      const on = chosen.has(r.code), full = !on && chosen.size >= MAX_PICK;
+      return `<button type="button" class="chip ${on ? 'on' : ''}" data-pick="${esc(r.code)}" ${full ? 'disabled' : ''}>
+        ${on ? `<span class="swatch" style="background:${r.color}"></span>` : ''}${esc(r.name)}${r.buckets.length ? '' : ' <small>(no data)</small>'}</button>`;
+    }).join('') + (chosen.size >= MAX_PICK ? `<span class="note">up to ${MAX_PICK} at once</span>` : '');
+    const shown = view === 'all'
+      ? (withData.length ? [{ name: 'all restaurants', color: ALL_COLOR, buckets: combine(withData), combined: true }] : [])
+      : withData.filter(r => chosen.has(r.code));
     const k = unit === 'week' ? 2 : 7, word = unit === 'week' ? 'weeks' : 'nights';
-    $('improve').innerHTML = withData.length ? `<div class="cards improve">${withData.map(r0 => {
+    if (!shown.length) {
+      $('improve').innerHTML = withData.length ? '<p class="note">pick one or more restaurants above.</p>' : '<p class="note">no requests yet. trends show here once restaurants are using ServTek.</p>';
+      $('charts').innerHTML = ''; $('trend-table').innerHTML = ''; return;
+    }
+    const sw = r => (shown.length > 1 ? `<span class="swatch" style="background:${r.color}"></span>` : '');
+    $('improve').innerHTML = `<div class="cards improve">${shown.map(r0 => {
       const r = { ...r0, buckets: r0.buckets.filter(b => !b.current) }; // compare finished weeks / nights only
-      if (r.buckets.length < 2 * k) return `<div class="card"><div class="k"><span class="swatch" style="background:${r.color}"></span>${esc(r.name)}</div>
-        <div class="s">needs ${2 * k} ${word} of data to compare (has ${r.buckets.length}).</div></div>`;
+      if (r.buckets.length < 2 * k) return `<div class="card"><div class="k">${sw(r)}${esc(r.name)}</div>
+        <div class="s">needs ${2 * k} finished ${word} to compare (has ${r.buckets.length}).</div></div>`;
       const a = period(r.buckets.slice(0, k)), b = period(r.buckets.slice(-k));
       const change = a.avg && b.avg ? Math.round(100 * (a.avg - b.avg) / a.avg) : null;
-      return `<div class="card"><div class="k"><span class="swatch" style="background:${r.color}"></span>${esc(r.name)}</div>
+      return `<div class="card"><div class="k">${sw(r)}${esc(r.name)}</div>
         <div class="v">${change == null ? '—' : change >= 0 ? `${change}% faster` : `${-change}% slower`}</div>
         <div class="s">time to done: first ${k} ${word} ${mins(a.avg)} → last ${k} ${word} ${mins(b.avg)}</div>
         <div class="s">late: ${a.late == null ? '—' : `${Math.round(a.late * 100)}%`} → ${b.late == null ? '—' : `${Math.round(b.late * 100)}%`}</div></div>`;
-    }).join('')}</div>` : '<p class="note">no requests yet. trends show here once restaurants are using ServTek.</p>';
-    if (!withData.length) { $('charts').innerHTML = ''; $('trend-table').innerHTML = ''; return; }
+    }).join('')}</div>`;
     const metrics = [
       ['average time to done', 'minutes; lower is better', b => (b.avg_done_sec == null ? null : b.avg_done_sec / 60), v => `${ServTekReports.minutesUp(v * 60)} min`],
       ['late requests', 'share not picked up within the overdue time; lower is better', b => (b.requests ? (100 * b.late) / b.requests : null), v => `${Math.round(v)}%`],
-      ['requests', 'how much ServTek is used', b => b.requests, v => `${Math.round(v)}`],
+      ['requests', view === 'all' ? 'all restaurants together' : 'how much ServTek is used', b => b.requests, v => `${Math.round(v)}`],
     ];
-    const legend = withData.length > 1 ? `<div class="legend">${withData.map(r => `<span><span class="swatch" style="background:${r.color}"></span>${esc(r.name)}</span>`).join('')}</div>` : '';
-    $('charts').innerHTML = legend + metrics.map(([title, sub, get, fmt], mi) =>
+    const legend = shown.length > 1 ? `<div class="legend">${shown.map(r => `<span>${sw(r)}${esc(r.name)}</span>`).join('')}</div>` : '';
+    $('charts').innerHTML = legend + metrics.map(([title, sub], mi) =>
       `<div class="chart-card"><div class="chart-title">${esc(title)}</div><div class="chart-sub">${esc(sub)}</div><div class="chart" data-m="${mi}"></div></div>`).join('');
     document.querySelectorAll('#charts .chart').forEach(el => {
       const [, , get, fmt] = metrics[+el.dataset.m];
-      lineChart(el, withData.map(r => ({ name: r.name, color: r.color, points: r.buckets.map(b => ({ x: b.start, y: get(b), current: b.current })) })), fmt);
+      lineChart(el, shown.map(r => ({ name: r.name, color: r.color, points: r.buckets.map(b => ({ x: b.start, y: get(b), current: b.current })) })), fmt);
     });
-    $('charts').insertAdjacentHTML('beforeend', `<p class="note">dashed: this ${unit === 'week' ? 'week' : 'night'} so far (still in progress).</p>`);
-    $('trend-table').innerHTML = withData.map(r => `<h3 class="sub">${esc(r.name)}</h3><div class="tablewrap"><table class="data"><thead><tr>
-      <th>${unit === 'week' ? 'week of' : 'night'}</th><th>requests</th><th>done</th><th>late</th><th>avg to done</th><th>p90</th><th>host dispatch</th></tr></thead><tbody>${
-      r.buckets.map(b => `<tr><td>${esc(b.start)}${b.current ? ' (so far)' : ''}</td><td>${b.requests}</td><td>${b.done}</td><td>${b.late}</td><td>${mins(b.avg_done_sec)}</td><td>${mins(b.p90_done_sec)}</td><td>${mins(b.avg_host_dispatch_sec)}</td></tr>`).join('')}</tbody></table></div>`).join('');
+    $('charts').insertAdjacentHTML('beforeend', `<p class="note">dashed: this ${unit === 'week' ? 'week' : 'night'} so far (still in progress).${view === 'all' ? ` combined across ${withData.length} restaurant${withData.length > 1 ? 's' : ''}.` : ''}</p>`);
+    $('trend-table').innerHTML = shown.map(r => `<h3 class="sub">${esc(r.name)}</h3><div class="tablewrap"><table class="data"><thead><tr>
+      <th>${unit === 'week' ? 'week of' : 'night'}</th><th>requests</th><th>done</th><th>late</th><th>avg to done</th>${r.combined ? '' : '<th>p90</th><th>host dispatch</th>'}</tr></thead><tbody>${
+      r.buckets.map(b => `<tr><td>${esc(b.start)}${b.current ? ' (so far)' : ''}</td><td>${b.requests}</td><td>${b.done}</td><td>${b.late}</td><td>${mins(b.avg_done_sec)}</td>${
+        r.combined ? '' : `<td>${mins(b.p90_done_sec)}</td><td>${mins(b.avg_host_dispatch_sec)}</td>`}</tr>`).join('')}</tbody></table></div>`).join('');
   }
 
   // Small SVG line chart: one y scale, 2px lines, 8px markers with a surface ring, end labels, crosshair + tooltip on hover.
