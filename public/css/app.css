@@ -488,3 +488,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .send small { text-transform: lowercase; }
 /* request action buttons: Each Word Capitalized (Done, Dispatch, Nudge, On My Way) */
 .act-done, .act-dispatch, .act-nudge { text-transform: capitalize; }
+/* manager: delete a request */
+.act-delete { background: transparent; color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 55%, transparent); text-transform: capitalize;
+  font-family: Georgia, 'Times New Roman', serif; }
+.req.late .act-delete { color: #fff; border-color: rgba(255, 255, 255, .6); }

@@ -355,7 +355,7 @@
   ServTek.TARGET_SCREEN = { bartender: 'bartender', host: 'host', busser: 'busser', runner: 'runner', run: 'runner' };
 
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
-  ServTek.rowHtml = (r, { done = true, dispatch = false, dispatchLabel = 'dispatch', nudge = false, meta = '', connected = true, pending = false, flow = false } = {}) => {
+  ServTek.rowHtml = (r, { done = true, dispatch = false, dispatchLabel = 'dispatch', nudge = false, meta = '', connected = true, pending = false, flow = false, del = false } = {}) => {
     const lateOk = !((r.target_role === 'host' || r.target_role === 'run') && r.dispatched_at);
     const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
     const dis = connected && !pending ? '' : 'disabled';
@@ -375,6 +375,7 @@
         ${nudge ? `<button type="button" class="act-nudge" data-nudge="${r.id}" ${dis}>nudge</button>` : ''}
         ${dispatch && !r.dispatched_at ? `<button type="button" class="act-dispatch" data-dispatch="${r.id}" ${dis}>${ServTek.esc(dispatchLabel)}</button>` : ''}
         ${done ? `<button type="button" class="act-done" data-done="${r.id}" ${dis}>done</button>` : ''}
+        ${del ? `<button type="button" class="act-delete" data-delete="${r.id}" ${dis} aria-label="delete">delete</button>` : ''}
       </div></li>`;
   };
   // Every row on every screen: tick the timer each second and turn red once overdue.
@@ -389,6 +390,24 @@
   ServTek.bindActions = (container, { isConnected, onFlash, onChange }) => {
     const pending = new Set();
     container.addEventListener('click', async e => {
+      // managers: delete takes a request off every screen (after a yes)
+      const del = e.target.closest('[data-delete]');
+      if (del) {
+        const id = Number(del.dataset.delete);
+        if (pending.has(id) || !isConnected()) return;
+        const what = del.closest('li')?.querySelector('.item')?.textContent || 'this request';
+        if (!confirm(`Delete “${what}”? It comes off every screen.`)) return;
+        pending.add(id); del.disabled = true; del.closest('li')?.classList.add('pending');
+        try {
+          await ServTek.rpc('st_cancel', { p_id: id });
+          ServTek.notifyChanged();
+          onChange && onChange(id, 'deleted', null);
+        } catch (err) {
+          if (err.status === 409 || err.status === 404) onChange && onChange(id, 'gone', null);
+          else { del.disabled = false; del.closest('li')?.classList.remove('pending'); onFlash && onFlash(`delete didn’t save — ${ServTek.esc(err.message)}. tap again.`); }
+        } finally { pending.delete(id); }
+        return;
+      }
       const b = e.target.closest('[data-done],[data-dispatch],[data-nudge]'); if (!b) return;
       const isDone = b.dataset.done !== undefined, isNudge = b.dataset.nudge !== undefined;
       const id = Number(isDone ? b.dataset.done : isNudge ? b.dataset.nudge : b.dataset.dispatch);

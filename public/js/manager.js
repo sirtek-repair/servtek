@@ -56,12 +56,12 @@
     const late = snap.requests.filter(isLate);
     $('late-badge').textContent = `${late.length} late`;
     $('late-badge').classList.toggle('hidden', !late.length);
-    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, nudge: true, dispatch: r.target_role === 'host', connected })).join('')}</ul>`
+    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, nudge: true, dispatch: r.target_role === 'host', connected, del: true })).join('')}</ul>`
       : '<p class="note">nothing late.</p>';
     $('open').innerHTML = FLOWS.map(([t, label]) => {
       const rows = snap.requests.filter(r => r.target_role === t);
       return `<h3 class="sub">${esc(label)} <span class="count">${rows.length || ''}</span></h3>` + (rows.length
-        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected })).join('')}</ul>` : '<p class="note">none open.</p>');
+        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected, del: true })).join('')}</ul>` : '<p class="note">none open.</p>');
     }).join('');
     // who is on each dashboard right now
     const od = snap.on_duty || {};
