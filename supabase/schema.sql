@@ -50,6 +50,9 @@ insert into st_restaurants (code, name, floor, is_demo)
   select 'demo', 'ServTek Demo', floor, true from st_restaurants where code = 'millys'
   on conflict (code) do nothing;
 alter table st_restaurants add column if not exists active boolean not null default true; -- off: nobody there can log in
+-- One-time setup code the owner gives a new restaurant's manager for signup.html (cleared once used).
+alter table st_restaurants add column if not exists setup_code text;
+create unique index if not exists st_restaurants_setup_code on st_restaurants (setup_code) where setup_code is not null;
 -- guest wi-fi used to be one setting for the whole database: it belongs to Milly's
 update st_restaurants set wifi = (select value from st_settings where key = 'guest_wifi')
   where code = 'millys' and wifi = '{}' and exists (select 1 from st_settings where key = 'guest_wifi');
@@ -227,6 +230,24 @@ alter table st_toast_counts   enable row level security;
 -- ---------- internal helpers (not callable from devices) ----------
 create or replace function st_err(code text, msg text) returns void
 language plpgsql as $$ begin raise exception using errcode = 'P0001', message = msg, hint = code; end $$;
+
+-- A random setup code like K7QM-29XD (no 0/O/1/I so it reads easily over the phone).
+create or replace function st_new_setup_code() returns text
+language plpgsql volatile set search_path = public, extensions as $$
+declare abc text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; c text; b bytea;
+begin
+  loop
+    b := gen_random_bytes(8); c := '';
+    for i in 0..7 loop c := c || substr(abc, 1 + (get_byte(b, i) % 32), 1); if i = 3 then c := c || '-'; end if; end loop;
+    exit when not exists (select 1 from st_restaurants where setup_code = c);
+  end loop;
+  return c;
+end $$;
+-- what a person typed → the stored form (case, spaces and dashes don't matter)
+create or replace function st_norm_setup_code(p text) returns text language sql immutable as $$
+  select case when length(x) = 8 then left(x, 4) || '-' || right(x, 4) else x end
+  from (select upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g')) as x) t;
+$$;
 
 create or replace function st_setting_int(k text, dflt int) returns int
 language sql stable as $$ select coalesce((select (value #>> '{}')::int from st_settings where key = k), dflt) $$;
@@ -800,6 +821,115 @@ begin
   return 'Manager created. Log in to ServTek with the restaurant code and your PIN.';
 end $$;
 
+-- Sign-up with a setup code: the owner adds a restaurant on the owner screen and gives its manager the one-time setup code.
+-- st_signup_check(code) → {code, name, timezone} so the page can show the restaurant (wrong codes count as failed logins).
+drop function if exists st_signup(text,text,text,text[],text[],jsonb,text);
+create or replace function st_signup_check(p_setup text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ck text := st_client_key(); r st_restaurants;
+begin
+  if (select count(*) from st_login_failures where username = ck and failed_at > now() - interval '5 minutes') >= 20 then
+    perform st_err('ST429', 'Too many wrong codes. Wait 5 minutes.');
+  end if;
+  select * into r from st_restaurants where setup_code = st_norm_setup_code(p_setup) and not is_demo;
+  if r.id is null then
+    insert into st_login_failures (username) values (ck);
+    return jsonb_build_object('error', 'ST404', 'message', 'That setup code isn’t right. Check it with whoever gave it to you.');
+  end if;
+  if not r.active then return jsonb_build_object('error', 'ST403', 'message', 'This restaurant is turned off. Ask whoever gave you the code.'); end if;
+  if exists (select 1 from st_staff where restaurant_id = r.id and not is_demo) then
+    return jsonb_build_object('error', 'ST409', 'message', 'This restaurant is already set up. Log in with your PIN.');
+  end if;
+  return jsonb_build_object('code', r.code, 'name', r.name, 'timezone', r.floor->>'timezone');
+end $$;
+
+-- The manager sets up the restaurant: its name (as they want it shown), themselves, their tables and bar seats, and other areas.
+-- p_tables / p_bar: their own table and bar seat names, e.g. {T1..T20} and {B1..B12} (the page expands ranges).
+-- p_areas: other areas, [{name, kind: 'tables' | 'bar', count}]: an area of tables is served by the main bar; a bar area
+-- is its own bar side (its own bartender iPad). Everything can be changed later in admin → floor.
+-- The setup code works once. Returns {code, name, token, user}: the new manager is logged in.
+create or replace function st_signup(p_setup text, p_restaurant text, p_manager text, p_pin text, p_tables text[], p_bar text[],
+  p_areas jsonb, p_timezone text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare nm text := left(regexp_replace(trim(coalesce(p_restaurant, '')), '\s+', ' ', 'g'), 60);
+  mgr text := left(trim(coalesce(p_manager, '')), 40); chk jsonb; r st_restaurants;
+  base text; n int := 2; tz text := coalesce(nullif(trim(coalesce(p_timezone, '')), ''), 'America/New_York');
+  sides jsonb := '{"bar": {"label": "MAIN BAR", "header": "Main bar"}}'; secs jsonb := '[]'; ids text[] := array['tables', 'bar'];
+  a jsonb; aid text; alabel text; pre text; cnt int; seats jsonb; tables jsonb; bar jsonb; seat_text text;
+begin
+  chk := st_signup_check(p_setup);
+  if chk ? 'error' then return chk; end if;
+  select * into r from st_restaurants where code = chk->>'code' for update;
+  if exists (select 1 from st_staff where restaurant_id = r.id and not is_demo) then
+    perform st_err('ST409', 'This restaurant is already set up. Log in with your PIN.');
+  end if;
+  if length(nm) < 2 then perform st_err('ST400', 'Enter your restaurant’s name'); end if;
+  if mgr = '' then perform st_err('ST400', 'Enter your name'); end if;
+  if coalesce(p_pin, '') !~ '^\d{4,8}$' then perform st_err('ST400', 'Your PIN must be 4–8 digits'); end if;
+  if not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
+  -- your own tables and bar seats
+  select coalesce(jsonb_agg(left(trim(t), 12)), '[]') into tables from unnest(coalesce(p_tables, '{}')) t where trim(t) <> '';
+  select coalesce(jsonb_agg(left(trim(t), 12)), '[]') into bar from unnest(coalesce(p_bar, '{}')) t where trim(t) <> '';
+  if jsonb_array_length(tables) = 0 and jsonb_array_length(bar) = 0 then
+    perform st_err('ST400', 'Enter your table numbers or bar seats');
+  end if;
+  if jsonb_array_length(tables) > 0 then
+    secs := secs || jsonb_build_array(jsonb_build_object('id', 'tables', 'label', 'TABLES', 'side', 'bar', 'seat_list', tables,
+      'seats', case when jsonb_array_length(tables) > 2 then (tables->>0) || '–' || (tables->>-1) else (select string_agg(x, ', ') from jsonb_array_elements_text(tables) x) end));
+  end if;
+  if jsonb_array_length(bar) > 0 then
+    secs := secs || jsonb_build_array(jsonb_build_object('id', 'bar', 'label', 'BAR', 'side', 'bar', 'seat_list', bar,
+      'seats', case when jsonb_array_length(bar) > 2 then (bar->>0) || '–' || (bar->>-1) else (select string_agg(x, ', ') from jsonb_array_elements_text(bar) x) end));
+  end if;
+  -- other areas
+  if jsonb_typeof(coalesce(p_areas, '[]')) <> 'array' or jsonb_array_length(coalesce(p_areas, '[]')) > 20 then
+    perform st_err('ST400', 'At most 20 other areas');
+  end if;
+  for a in select * from jsonb_array_elements(coalesce(p_areas, '[]')) loop
+    alabel := left(trim(coalesce(a->>'name', '')), 30);
+    if alabel = '' then perform st_err('ST400', 'Each area needs a name'); end if;
+    if coalesce(a->>'kind', '') not in ('tables', 'bar') then perform st_err('ST400', 'Pick tables or bar seats for ' || alabel); end if;
+    if coalesce(a->>'count', '') !~ '^\d{1,2}$' or (a->>'count')::int not between 1 and 80 then
+      perform st_err('ST400', 'How many tables or seats in ' || alabel || '? (1–80)');
+    end if;
+    cnt := (a->>'count')::int;
+    aid := left(coalesce(nullif(trim(both '_' from regexp_replace(lower(alabel), '[^a-z0-9]+', '_', 'g')), ''), 'area'), 24);
+    base := aid; n := 2;
+    while aid = any (ids) loop aid := base || '_' || n; n := n + 1; end loop;
+    ids := ids || aid;
+    -- seat names: the area's initials and a number, e.g. Patio → P1, P2 …; Rooftop Bar → RB1 …
+    pre := upper(left(coalesce((select string_agg(left(w, 1), '') from regexp_split_to_table(regexp_replace(alabel, '[^A-Za-z ]', '', 'g'), '\s+') w where w <> ''), ''), 3));
+    select jsonb_agg(pre || i) into seats from generate_series(1, cnt) i;
+    seat_text := case when cnt > 2 then pre || '1–' || pre || cnt else (select string_agg(x, ', ') from jsonb_array_elements_text(seats) x) end;
+    if a->>'kind' = 'bar' then
+      if (select count(*) from jsonb_object_keys(sides)) >= 6 then perform st_err('ST400', 'At most 5 other bar areas'); end if;
+      sides := sides || jsonb_build_object(aid, jsonb_build_object('label', upper(alabel), 'header', alabel));
+      secs := secs || jsonb_build_array(jsonb_build_object('id', aid, 'label', upper(alabel), 'side', aid, 'seat_list', seats, 'seats', seat_text));
+    else
+      secs := secs || jsonb_build_array(jsonb_build_object('id', aid, 'label', upper(alabel), 'side', 'bar', 'seat_list', seats, 'seats', seat_text));
+    end if;
+  end loop;
+  perform st_floor_save_core(r.id, coalesce(r.floor, st_default_floor()) || jsonb_build_object('sides', sides, 'sections', secs, 'timezone', tz));
+  update st_restaurants set name = nm, setup_code = null where id = r.id;
+  insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
+    values (mgr, 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), r.id);
+  return jsonb_build_object('code', r.code, 'name', nm) || st_login(r.code, p_pin, null);
+end $$;
+
+-- Owner: a new setup code for a restaurant nobody works at yet (e.g. the old one was lost).
+create or replace function st_owner_setup_code(p_token text, p_code text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code);
+begin
+  if exists (select 1 from st_staff where restaurant_id = rid and not is_demo) then
+    perform st_err('ST409', 'This restaurant is already set up. Add people under staff.');
+  end if;
+  if (select is_demo from st_restaurants where id = rid) then perform st_err('ST403', 'The demo has no setup code'); end if;
+  update st_restaurants set setup_code = st_new_setup_code() where id = rid;
+  perform st_owner_note(oid, rid, 'new setup code');
+  return st_owner_restaurants(p_token);
+end $$;
+
 -- ---------- guest wi-fi (shown to guests as a QR code) ----------
 create or replace function st_wifi(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -1048,7 +1178,7 @@ declare oid bigint := st_owner_auth(p_token);
 begin
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
-      'timezone', r.floor->>'timezone',
+      'timezone', r.floor->>'timezone', 'setup_code', r.setup_code,
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
       'managers', (select coalesce(jsonb_agg(s.display_name order by s.display_name), '[]') from st_staff s
                    where s.restaurant_id = r.id and s.active and not s.is_demo and 'manager' = any (s.dashboards)),
@@ -1075,8 +1205,9 @@ begin
   if r.id is null then
     if code_ !~ '^[a-z0-9-]{2,30}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
     if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
-    insert into st_restaurants (code, name, floor, active)
-      values (code_, nm, st_default_floor() || jsonb_build_object('timezone', coalesce(tz, 'America/New_York')), coalesce(p_active, true))
+    insert into st_restaurants (code, name, floor, active, setup_code)
+      values (code_, nm, st_default_floor() || jsonb_build_object('timezone', coalesce(tz, 'America/New_York')), coalesce(p_active, true),
+              st_new_setup_code())
       returning * into r;
     perform st_owner_note(oid, r.id, 'added restaurant', jsonb_build_object('name', nm));
   else
@@ -1220,6 +1351,10 @@ insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, is_demo
 -- ---------- permissions ----------
 -- Functions are callable by everyone by default in Postgres; lock all down, then open only the API.
 revoke all on all functions in schema public from public;
+-- Restaurants nobody works at yet (e.g. Ray's) get a setup code for signup.html.
+update st_restaurants r set setup_code = st_new_setup_code()
+  where setup_code is null and not is_demo and not exists (select 1 from st_staff s where s.restaurant_id = r.id and not s.is_demo);
+
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     execute 'revoke all on all functions in schema public from anon, authenticated';
@@ -1230,6 +1365,7 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
+      st_signup_check(text), st_signup(text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),

@@ -59,6 +59,7 @@
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
 
   // ---------- restaurants overview ----------
+  const signupLink = setup => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}signup.html${setup ? `?code=${encodeURIComponent(setup)}` : ''}`;
   const deviceLink = code => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}index.html?r=${encodeURIComponent(code)}`;
   async function loadOverview() {
     try { restaurants = await call('st_owner_restaurants'); } catch (e) { flash(`couldn’t load: ${esc(e.message)}`); return; }
@@ -72,7 +73,10 @@
           <span><b>${r.requests_7d}</b> requests · 7 days</span><span><b>${mins(r.avg_done_sec_7d)}</b> avg to done</span>
           <span><b>${r.requests_7d ? `${pct(r.late_7d, r.requests_7d)}%` : '—'}</b> late</span>
         </div>
-        <div class="note">${r.demo ? 'the demo account (pin demo) uses this restaurant.' : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet — open it and add one under staff</b>'}`}</div>
+        <div class="note">${r.demo ? 'the demo account (pin demo) uses this restaurant.' : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet</b>'}`}</div>
+        ${!r.demo && !r.staff ? `<div class="setup-box">setup code <b class="setup-code">${esc(r.setup_code || '—')}</b>
+          <span class="note">give this to the manager. they set up the restaurant at <a href="${esc(signupLink(r.setup_code))}">${esc(signupLink())}</a>. it works once.</span>
+          <button type="button" class="btn-plain" data-newcode="${esc(r.code)}">new code</button></div>` : ''}
         <button type="button" class="btn-small" data-open="${esc(r.code)}">open</button>
       </div>`).join('')}</div>
       <h2 class="sec">add a restaurant</h2>
@@ -84,14 +88,27 @@
         <button type="submit">add</button>
       </form>`;
   }
-  $('rest-overview').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openRestaurant(b.dataset.open); });
+  $('rest-overview').addEventListener('click', async e => {
+    const nc = e.target.closest('[data-newcode]');
+    if (nc) {
+      if (!confirm('make a new setup code? the old one stops working.')) return;
+      try { await call('st_owner_setup_code', { p_code: nc.dataset.newcode }); flash('new setup code made', 'ok', 2000); await loadOverview(); }
+      catch (x) { flash(esc(x.message)); }
+      return;
+    }
+    const b = e.target.closest('[data-open]'); if (b) openRestaurant(b.dataset.open);
+  });
   $('rest-overview').addEventListener('submit', async e => {
     if (e.target.id !== 'rest-new') return;
     e.preventDefault(); const f = e.target;
     const code = f.code.value.trim().toLowerCase();
     if (restaurants.some(r => r.code === code)) { flash('that code is taken'); return; }
-    try { await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true });
-      flash('added', 'ok', 2000); await loadOverview(); openRestaurant(code); }
+    try {
+      const list = await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true });
+      const added = list.find(r => r.code === code);
+      await loadOverview();
+      flash(`added. send the manager this setup code: <b>${esc(added && added.setup_code || '')}</b> (it’s also on the restaurant’s card).`, 'ok', 12000);
+    }
     catch (x) { flash(`not added — ${esc(x.message)}`); }
   });
 

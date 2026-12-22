@@ -19,12 +19,8 @@ One Supabase project runs every restaurant. Each person, request, floor setup an
 - Restaurants now: **Milly's** (code `millys`, the pilot), **Ray's** (code `rays`, no staff yet) and the **demo** (code `demo`).
 - **Logging in:** everyone uses `https://sirtek-repair.github.io/servtek/` (add it to the home screen) and types their PIN. Each device remembers its restaurant after its first login. PINs only need to be different **within a restaurant**; if a new device gets a PIN that's used at more than one restaurant, it asks for the restaurant code once. A device can also be set up with `index.html?r=millys`. The small **admin** link at the bottom opens the owner screen.
 - **Staff belong to the manager's restaurant:** people a manager adds always go to that manager's restaurant; the owner adds people to the restaurant they have open.
-- **Adding a restaurant:** on the owner screen (below), or in the SQL Editor:
-  ```sql
-  insert into st_restaurants (code, name, floor) values ('newplace', 'New Place', st_default_floor());
-  select st_bootstrap_manager('newplace', 'Manager Name', '1234');
-  ```
-- **Floor setup:** each restaurant's manager sets bar sides, sections and their tables / seats, bartender supplies, time zone and when a night ends in **admin → floor**. A new restaurant starts with one bar side and two sections.
+- **Adding a restaurant:** on the owner screen, add it (code, name, time zone). It gets a one-time **setup code** (like `K7QM-29XD`), shown on its card. Send that code to the manager: they open `https://sirtek-repair.github.io/servtek/signup.html` (or "new restaurant? set it up" on the login page) and follow 5 steps: setup code → restaurant name and time zone → their name and PIN → table numbers and bar seats → other areas (patio, rooftop bar…, with how many tables or bar seats) → review. The code then stops working. "new code" on the card replaces a lost one while nobody works there yet. Without a setup code, people can only try the demo.
+- **Floor setup:** each restaurant's manager sets bar sides, sections and their tables / seats, bartender supplies, time zone and when a night ends in **admin → floor**. The sign-up steps fill this in from what the manager enters.
 
 ## One-time setup
 
@@ -81,6 +77,7 @@ Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and
 ```
 public/                 the web app (published to GitHub Pages)
   index.html            PIN login (device remembers its restaurant) + dashboard picker + admin link
+  signup.html           new restaurant setup guide (needs the owner's one-time setup code)
   admin.html            owner screen: restaurants, staff, floor, wi-fi, night reports, trends, change log
   busser.html           bar supply requests (both sides) + send drinks to a bar side
   runner.html           section + table/seat + request → host, or log it (I’ll handle it)

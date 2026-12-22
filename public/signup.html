@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/servtek-logo-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/servtek-logo-180.png">
+<title>ServTek · Set up a restaurant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="login-page signup-page">
+<div class="login signup">
+  <img class="logo-big" src="icons/servtek-logo-192.png" width="64" height="64" alt="">
+  <h1 class="brand">ServTek</h1>
+  <p class="by">by SiR Tek</p>
+  <p class="sub">set up your restaurant</p>
+
+  <ol class="steps" id="steps" aria-label="setup steps">
+    <li data-s="1">restaurant</li><li data-s="2">you</li><li data-s="3">tables &amp; bar</li><li data-s="4">other areas</li><li data-s="5">review</li>
+  </ol>
+  <form id="signup" autocomplete="off" novalidate>
+    <section class="step" data-step="1">
+      <h2>1 · your restaurant</h2>
+      <p class="guide">ServTek connects your servers, bussers, runners, host and bar on their phones and iPads, so requests get to the right person fast. Setup takes about 3 minutes. You can change everything later.</p>
+      <label class="field">setup code<input id="setup" placeholder="e.g. K7QM-29XD" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12"></label>
+      <p class="tip-line" id="setup-tip">You got this code from SiR Tek with your invitation. Just want to look around? <a href="index.html">try the demo</a> from the login page.</p>
+      <div id="r-fields" class="hidden">
+        <p class="found" id="found"></p>
+        <label class="field">restaurant name<input id="r-name" maxlength="60"></label>
+        <p class="tip-line">This is how your restaurant shows in ServTek. Fix it here if it’s not right.</p>
+        <label class="field">time zone<select id="tz"></select></label>
+        <p class="tip-line">Used for nightly reports, so a shift that runs past midnight counts as one night.</p>
+      </div>
+    </section>
+
+    <section class="step hidden" data-step="2">
+      <h2>2 · you, the manager</h2>
+      <p class="guide">You’ll be the first manager. Managers can open every dashboard, add staff, and change the floor.</p>
+      <label class="field">your name<input id="m-name" placeholder="first name is fine" maxlength="40" autocomplete="name"></label>
+      <label class="field">your pin<input id="pin1" placeholder="4–8 digits" type="password" inputmode="numeric" maxlength="8"></label>
+      <label class="field">pin again<input id="pin2" placeholder="same pin" type="password" inputmode="numeric" maxlength="8"></label>
+      <p class="tip-line">This PIN is how you log in. As a manager, pick 6 digits or more and don’t share it.</p>
+    </section>
+
+    <section class="step hidden" data-step="3">
+      <h2>3 · your tables and bar</h2>
+      <p class="guide">Enter the numbers your staff already use. Runners tap these when they send a request, so match what’s on your tables.</p>
+      <label class="field">table numbers<input id="tables" placeholder="e.g. 1-20"></label>
+      <label class="field">bar seats<input id="bar" placeholder="e.g. B1-B12"></label>
+      <div class="examples">
+        <b>how to type them</b>
+        <span><code>1-20</code> tables 1 to 20</span>
+        <span><code>T1-T20</code> T1 to T20</span>
+        <span><code>1-10, 12, 14</code> a range and a few extra</span>
+        <span>leave one empty if you don’t have it</span>
+      </div>
+      <p class="tip-line" id="count3"></p>
+    </section>
+
+    <section class="step hidden" data-step="4">
+      <h2>4 · other areas</h2>
+      <p class="guide">Add any other part of your floor: a patio, a rooftop bar, a private room. Say how many tables or bar seats it has, and ServTek numbers them for you.</p>
+      <div id="areas"></div>
+      <button type="button" class="btn-plain" id="add-area">+ add an area</button>
+      <div class="examples">
+        <b>how areas work</b>
+        <span><b>tables</b>: drink orders go to your main bar. Patio with 6 tables → P1–P6.</span>
+        <span><b>bar seats</b>: the area is its own bar with its own bartender iPad. Rooftop Bar with 8 seats → RB1–RB8.</span>
+        <span>no other areas? skip this step.</span>
+      </div>
+    </section>
+
+    <section class="step hidden" data-step="5">
+      <h2>5 · review</h2>
+      <p class="guide">This is how your floor will look in ServTek. Go back to change anything, or create your restaurant.</p>
+      <div id="summary"></div>
+      <div id="preview" class="signup-preview"></div>
+    </section>
+
+    <div class="error" id="error"></div>
+    <div class="step-nav">
+      <button type="button" class="btn-plain" id="back">back</button>
+      <button type="submit" class="btn-primary" id="next">next</button>
+    </div>
+    <a class="admin-link" href="index.html">already set up? log in</a>
+  </form>
+
+  <div id="done" class="hidden">
+    <h2>you’re set up</h2>
+    <p>your restaurant code is <b id="d-code"></b>. this device remembers it. your setup code won’t work again.</p>
+    <p class="note">on each staff phone or ipad, open this link and add it to the home screen:</p>
+    <p class="signup-link"><a id="d-link"></a></p>
+    <div class="examples">
+      <b>what to do next</b>
+      <span><b>1.</b> open your manager screen and go to <b>admin → staff</b>. add each person with a name, a PIN and the dashboards they use (busser, runner, host, bartender).</span>
+      <span><b>2.</b> on each staff device, open the link above, add it to the home screen, and log in with that person’s PIN.</span>
+      <span><b>3.</b> on each bar iPad, log in as a bartender and pick which bar it is.</span>
+      <span>change tables, areas and supplies any time in <b>admin → floor</b>.</span>
+    </div>
+    <button class="btn-primary" type="button" id="open">open my manager screen</button>
+  </div>
+</div>
+<script src="supabase-config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/manager-floor.js"></script>
+<script src="js/signup.js"></script>
+</body>
+</html>

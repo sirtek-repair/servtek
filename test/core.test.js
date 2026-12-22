@@ -637,3 +637,49 @@ test('host → runner: the host asks for side plates, a runner takes it ("on my 
   const two = (await queue(host)).requests.find(x => x.item_text === '2 boxes');
   assert.equal((await host.call('st_complete', { p_id: two.id })).status, 200);
 });
+
+test('sign-up: the owner adds a restaurant, its manager sets it up with the one-time setup code', async () => {
+  const ow = env.owner;
+  const list = (await ow.call('st_owner_restaurant_save', { p_code: 'gus', p_name: 'Gus', p_timezone: 'America/Chicago', p_active: true })).body;
+  const setup = list.find(r => r.code === 'gus').setup_code;
+  assert.match(setup, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  // wrong code, then the right one typed loosely
+  assert.equal((await env.rpc('st_signup_check', { p_setup: 'AAAA-AAAA' })).body.error, 'ST404');
+  const chk = (await env.rpc('st_signup_check', { p_setup: ` ${setup.replace('-', '').toLowerCase()} ` })).body;
+  assert.deepEqual([chk.code, chk.name, chk.timezone], ['gus', 'Gus', 'America/Chicago']);
+  const areas = [{ name: 'Patio', kind: 'tables', count: 6 }, { name: 'Rooftop Bar', kind: 'bar', count: 4 }];
+  const go = p => env.rpc('st_signup', { p_setup: setup, p_restaurant: 'Gus’s Tavern', p_manager: 'Dee', p_pin: '246802', p_tables: ['1', '2', '3'],
+    p_bar: ['B1', 'B2'], p_areas: areas, p_timezone: 'America/Chicago', ...p });
+  // checks run before anything is saved
+  assert.match((await go({ p_restaurant: '' })).body.message, /restaurant’s name/);
+  assert.match((await go({ p_pin: '12' })).body.message, /4–8 digits/);
+  assert.match((await go({ p_tables: [], p_bar: [] })).body.message, /table numbers or bar seats/);
+  assert.match((await go({ p_areas: [{ name: 'Patio', kind: 'tables', count: 0 }] })).body.message, /How many/);
+  assert.equal((await go({ p_setup: 'ZZZZ-ZZZZ' })).body.error, 'ST404');
+  const r = await go({});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.code, 'gus'); assert.equal(r.body.name, 'Gus’s Tavern'); assert.ok(r.body.token);
+  assert.equal(r.body.user.restaurant.code, 'gus'); assert.equal(r.body.user.display_name, 'Dee');
+  const row = (await env.db.query(`select name, setup_code, floor from st_restaurants where code = 'gus'`)).rows[0];
+  assert.equal(row.name, 'Gus’s Tavern'); assert.equal(row.setup_code, null, 'the code works once');
+  const f = row.floor;
+  assert.deepEqual(Object.keys(f.sides).sort(), ['bar', 'rooftop_bar']);
+  assert.deepEqual(f.sections.map(x => [x.id, x.side, x.seats]),
+    [['tables', 'bar', '1–3'], ['bar', 'bar', 'B1, B2'], ['patio', 'bar', 'P1–P6'], ['rooftop_bar', 'rooftop_bar', 'RB1–RB4']]);
+  assert.ok(f.supplies.length && f.hour_blocks.length, 'default supplies and hour blocks');
+  assert.equal((await go({})).body.error, 'ST404', 'used code no longer works');
+  assert.equal((await ow.call('st_owner_setup_code', { p_code: 'gus' })).code, 'ST409', 'no new code once set up');
+  // the manager adds staff: they belong to the manager's restaurant
+  const mgr = { call: (fn, args = {}) => env.rpc(fn, { p_token: r.body.token, ...args }) };
+  await mgr.call('st_switch', { p_role: 'manager', p_side: null });
+  const staff = (await mgr.call('st_staff_save', { p_id: null, p_display_name: 'Newbie', p_dashboards: ['busser'], p_pin: '1111', p_active: true })).body;
+  assert.deepEqual(staff.map(x => x.display_name).sort(), ['Dee', 'Newbie']);
+  assert.equal((await env.login('1111', null, 'gus')).user.restaurant.code, 'gus');
+  // a lost code can be replaced while nobody works there
+  const l2 = (await ow.call('st_owner_restaurant_save', { p_code: 'hal', p_name: 'Hal', p_timezone: '', p_active: true })).body;
+  const old = l2.find(x => x.code === 'hal').setup_code;
+  const fresh = (await ow.call('st_owner_setup_code', { p_code: 'hal' })).body.find(x => x.code === 'hal').setup_code;
+  assert.notEqual(old, fresh);
+  assert.equal((await env.rpc('st_signup_check', { p_setup: old })).body.error, 'ST404');
+  assert.equal((await env.rpc('st_signup_check', { p_setup: fresh })).body.code, 'hal');
+});
