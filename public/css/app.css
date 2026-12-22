@@ -12,6 +12,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { background: transparent; min-height: 100vh; } /* the page colour comes from html, so the grain layer can sit between it and the content */
 body, button, input, textarea, select, label, div, a, span, li {
   font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif; text-transform: lowercase;
 }
@@ -261,8 +262,8 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .admin-nav button { flex: 1; min-height: 52px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
 .admin-nav button.active { background: var(--slate); border-color: var(--slate); color: var(--slate-ink); }
 .topbar .brand { display: inline-flex; align-items: center; gap: 10px; }
-.brand .logo { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; display: block; }
-.logo-big { display: block; width: 64px; height: 64px; border-radius: 14px; margin: 0 0 14px; }
+.brand .logo { width: 34px; height: 34px; flex-shrink: 0; display: block; background: none; } /* white line logo, see-through */
+.logo-big { display: block; width: 64px; height: 64px; margin: 0 0 14px; background: none; }
 
 /* header: logo + name spacing */
 .topbar .brand { gap: 12px; line-height: 1; padding-right: 4px; }
@@ -525,3 +526,20 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* an order of several drinks: each drink stays on one line; lines break only at the dots */
 .req .item .part { white-space: nowrap; }
 .req .item .dot { color: var(--slate); }
+
+/* ---------- background texture ----------
+   A very fine film grain on the base background only, fixed behind everything (never over text or buttons).
+   Cards, panels, the top bar and lists keep their solid surface colour, so the grain shows only in the gaps.
+   One small tiled SVG made in the browser: no image file, works offline, not animated. Adjust with --grain-opacity
+   (kept at 5% or less). The login screen also gets a faint repeat of the line logo (--motif-opacity). */
+:root { --grain-opacity: .03; --motif-opacity: .04; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); background-size: 140px 140px;
+  opacity: min(var(--grain-opacity), .05);
+}
+body.login-page::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: url("data:image/png;base64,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"); background-size: 96px 96px;
+  opacity: min(var(--motif-opacity), .05);
+}

@@ -76,6 +76,12 @@ Milly's floor: WINDOW TABLES, WINDOW BAR and OUTDOOR → WINDOW SIDE; TABLES and
 - **Drink orders:** when the busser (or a manager) types or says several drinks, the order is tidied into one line with a dot between drinks: "two margaritas and a beer" becomes "two margaritas · a beer". It stays one request with one DONE. Drink names with "and" (Gin and Tonic) and modifiers ("with a salt rim", "and a splash of cranberry") stay with their drink. Tap-to-fix suggestions show for each drink as you type.
 - **Reports** (average, nearest-rank p90, by flow/section/side/hour block/person), and CSV export are computed in the manager's browser from the night's rows. A "night" runs 5 a.m. to 5 a.m. local time.
 
+## Logo and look
+
+- **Inside the app** (header, login screen): the white line logo on a see-through background (`public/icons/line-logo.png`). No gold or slate logo backgrounds inside the app.
+- **App icon, favicon, phone alerts, splash screen:** dark lines on gold (`public/icons/app-icon-*.png`, `favicon-*.png`, `public/icons/splash/`). The small sizes use slightly thicker lines so the logo reads at 60px. The iPhone/iPad splash screen is the gold icon centred on the app background, with no text and no animation.
+- **Texture:** a fine film grain on the base background only, behind everything; cards and lists keep solid colours. The login screen also shows a faint repeat of the line logo. Adjust in `public/css/app.css`: `--grain-opacity` (default 3%) and `--motif-opacity` (default 4%), both capped at 5%.
+
 ## Layout
 
 ```

@@ -10,8 +10,8 @@ self.addEventListener('push', e => {
     body: d.body || '',
     tag: d.tag || undefined,
     renotify: !!d.tag,
-    icon: 'icons/servtek-logo-192.png',
-    badge: 'icons/servtek-logo-192.png',
+    icon: 'icons/app-icon-192.png',
+    badge: 'icons/app-icon-192.png',
     data: { url: d.url || 'index.html' },
   }));
 });
