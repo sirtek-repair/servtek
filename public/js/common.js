@@ -37,6 +37,18 @@
 
   // ---------- database calls ----------
   const STATUS = { ST400: 400, ST401: 401, ST403: 403, ST404: 404, ST409: 409, ST429: 429, ST_SIDE: 400, ST_RESTAURANT: 400 };
+  // Phone alerts: the database wakes the alert sender itself, and as a backup the device that just sent a
+  // request / nudge / test (or saw one go late) wakes it too. It only sends alerts already waiting, so extra
+  // wake-ups are harmless; at most one every few seconds per device.
+  const PING_AFTER = new Set(['st_create_request', 'st_create_supplies', 'st_nudge', 'st_push_test']);
+  let lastPing = 0;
+  ServTek.pushPing = function (force) {
+    if (!SB || !SB.url || (!force && Date.now() - lastPing < 3000)) return;
+    lastPing = Date.now();
+    const go = () => fetch(`${SB.url.replace(/\/$/, '')}/functions/v1/${SB.pushFunction || 'push'}`, { method: 'POST', keepalive: true,
+      headers: { apikey: SB.anonKey, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+    go(); setTimeout(go, 4000); // a second try catches anything the first was too early for
+  };
   ServTek.rpc = async function (fn, args = {}, { timeoutMs = 8000, auth = true } = {}) {
     if (!ServTek.configured()) throw Object.assign(new Error('ServTek is not connected to Supabase yet (supabase-config.js).'), { status: 0 });
     const ctrl = new AbortController();
@@ -58,7 +70,7 @@
     if (res.ok && data && data.error && /^ST/.test(data.error)) {
       throw Object.assign(new Error(data.message || 'Error'), { status: STATUS[data.error] || 400, code: data.error, data });
     }
-    if (res.ok) return data;
+    if (res.ok) { if (PING_AFTER.has(fn)) ServTek.pushPing(); return data; }
     if (data && data.code === 'PGRST202') {
       throw Object.assign(new Error('The ServTek database needs an update: a manager must run supabase/schema.sql in the Supabase SQL Editor.'), { status: 500, code: 'OUTDATED' });
     }
@@ -573,6 +585,8 @@
         ServTek.syncClock(snap.server_now);
         setStatus(true);
         const s = ServTek.enrich(snap, getConfig());
+        // a request just went late (3 minutes): make sure the managers' alert goes out
+        if ((snap.requests || []).some(r => r.escalated_at && ServTek.ageMs(r.escalated_at) < 15000)) ServTek.pushPing();
         onSnapshot && onSnapshot(s);
         showNudges(s);
       } catch (e) {
