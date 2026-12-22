@@ -65,6 +65,9 @@ test('report: counts, average and p90 by flow, section, side, hour block and per
   const staff = Object.fromEntries(rep.by_staff.map(s => [s.label.split(' ')[0], s.count]));
   assert.equal(staff.busser1, 3); assert.equal(staff.runner1, 2); assert.equal(staff.barw, 1);
   assert.deepEqual(rep.by_section.map(s => s.key), ['tables'], 'sections are for runner requests');
+  // who tapped Done: every finished request counted once, under a name
+  assert.equal(rep.by_completed.reduce((n, s) => n + s.count, 0), rep.overall.done);
+  assert.ok(rep.by_completed.length && rep.by_completed.every(s => s.label && s.label !== 'unknown'), JSON.stringify(rep.by_completed.map(s => s.label)));
 });
 
 test('requests CSV for a night: all rows incl. cancelled, local time, intervals, formula-safe', async () => {
@@ -79,6 +82,7 @@ test('requests CSV for a night: all rows incl. cancelled, local time, intervals,
   assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
   const rep = R.reportCsv(R.report(await nightRows(false), config), NIGHT);
   assert.ok(rep.includes('hour_block,9–close,1')); assert.ok(rep.includes('overall,All requests,6')); assert.ok(rep.includes('flow,runner → host,2'));
+  assert.ok(rep.includes(',completed_by,') && rep.includes(',sent_by,'), 'sent by and completed by groups');
 });
 
 test('visit check: optional yes/no/10+, one answer per request, host or manager only', async () => {

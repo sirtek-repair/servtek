@@ -492,3 +492,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .act-delete { background: transparent; color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 55%, transparent); text-transform: capitalize;
   font-family: Georgia, 'Times New Roman', serif; }
 .req.late .act-delete { color: #fff; border-color: rgba(255, 255, 255, .6); }
+/* Done is slate everywhere; Nudge becomes a slate outline so the two read apart */
+.act-done { background: var(--slate); color: var(--slate-ink); border-color: var(--slate); }
+.act-nudge { background: transparent; color: var(--slate); border: 1px solid var(--slate); }
+.req.late .act-done { background: var(--slate); color: var(--slate-ink); }
+.req.late .act-nudge { color: #fff; border-color: rgba(255, 255, 255, .7); }

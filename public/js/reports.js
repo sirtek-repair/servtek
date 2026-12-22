@@ -92,6 +92,10 @@
       by_staff: groupBy(nrows, r => r.created_by, null)
         .map(g => summarize(String(g[0].created_by), `${g[0].created_by_name} (${g[0].created_by_role})`, g))
         .sort((a, b) => a.label.localeCompare(b.label)),
+      // who tapped Done (the requests each person finished)
+      by_completed: groupBy(nrows.filter(r => r.completed_at && r.completed_by != null), r => r.completed_by, null)
+        .map(g => summarize(String(g[0].completed_by), g[0].completed_by_name || 'unknown', g))
+        .sort((a, b) => a.label.localeCompare(b.label)),
     };
   }
 
@@ -123,7 +127,7 @@
       s.host.n, minutesUp(s.host.avg), minutesUp(s.host.p90), s.bartender.n, minutesUp(s.bartender.avg), minutesUp(s.bartender.p90)];
     return toCsv(header, [line('overall', rep.overall), ...rep.by_flow.map(s => line('flow', s)), ...rep.by_section.map(s => line('section', s)),
       ...rep.by_side.map(s => line('side', s)), ...rep.by_hour_block.map(s => line('hour_block', s)),
-      ...rep.by_staff.map(s => line('person', s))]);
+      ...rep.by_staff.map(s => line('sent_by', s)), ...(rep.by_completed || []).map(s => line('completed_by', s))]);
   }
 
   const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp };
