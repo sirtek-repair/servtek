@@ -643,6 +643,7 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   const list = (await ow.call('st_owner_restaurant_save', { p_code: 'gus', p_name: 'Gus', p_timezone: 'America/Chicago', p_active: true })).body;
   const setup = list.find(r => r.code === 'gus').setup_code;
   assert.match(setup, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await env.db.query(`select setup_code from st_restaurants where code = 'millys'`)).rows[0].setup_code, null, 'Milly’s never gets a setup code');
   // the owner invites the manager by name and email (a real-looking email is required)
   assert.equal((await ow.call('st_owner_invite', { p_code: 'gus', p_name: 'Dee Lane', p_email: 'not-an-email' })).code, 'ST400');
   const inv = (await ow.call('st_owner_invite', { p_code: 'gus', p_name: 'Dee Lane', p_email: ' Dee@Example.com ' })).body.find(r => r.code === 'gus');

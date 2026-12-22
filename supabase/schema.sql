@@ -822,6 +822,7 @@ begin
   perform st_check_pin(p_pin, true, null, rid);
   insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
     values (left(trim(p_display_name), 40), 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), rid);
+  update st_restaurants set setup_code = null where id = rid; -- set up now: the sign-up guide can't replace its floor
   return 'Manager created. Log in to ServTek with the restaurant code and your PIN.';
 end $$;
 
@@ -1375,9 +1376,11 @@ insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, is_demo
 -- ---------- permissions ----------
 -- Functions are callable by everyone by default in Postgres; lock all down, then open only the API.
 revoke all on all functions in schema public from public;
--- Restaurants nobody works at yet (e.g. Ray's) get a setup code for signup.html.
+-- Restaurants nobody works at yet (e.g. Ray's) get a setup code for signup.html. Not Milly's: its floor is already set up
+-- (its first manager is added with st_bootstrap_manager), and the guide would replace it.
+update st_restaurants set setup_code = null where code = 'millys';
 update st_restaurants r set setup_code = st_new_setup_code()
-  where setup_code is null and not is_demo and not exists (select 1 from st_staff s where s.restaurant_id = r.id and not s.is_demo);
+  where setup_code is null and not is_demo and code <> 'millys' and not exists (select 1 from st_staff s where s.restaurant_id = r.id and not s.is_demo);
 
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
