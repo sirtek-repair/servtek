@@ -402,3 +402,6 @@ body.runner .presets { margin-top: 10px; }
 .setup-box a { text-transform: none; }
 .setup-box [data-newcode] { width: auto; }
 @media (max-width: 560px) { .invite-form { grid-template-columns: 1fr; } }
+.rest-addr { font-size: 13px; color: var(--muted); margin-top: 2px; text-transform: none; font-weight: 400; }
+.staff-form input[name=address], #rest-edit input[name=address] { text-transform: none; }
+.rest-head { flex-wrap: wrap; } .rest-head .rest-addr { flex-basis: 100%; margin-left: 0; padding-left: 0; }

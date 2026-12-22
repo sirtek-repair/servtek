@@ -66,7 +66,7 @@
     const zones = ServTekFloor.ZONES;
     $('rest-overview').innerHTML = `
       <div class="rest-list">${restaurants.map(r => `<div class="card rest-card ${r.active ? '' : 'off'}">
-        <div class="rest-head"><b>${esc(r.name)}</b> <span class="muted">code: ${esc(r.code)}</span>
+        <div class="rest-head"><b>${esc(r.name)}</b> <span class="muted">code: ${esc(r.code)}</span>${r.address ? `<div class="rest-addr">${esc(r.address)}</div>` : r.demo ? '' : '<div class="rest-addr muted">no address yet</div>'}
           ${r.demo ? '<span class="demo-tag">demo</span>' : ''}${r.active ? '' : '<span class="tag late">turned off</span>'}</div>
         <div class="rest-stats">
           <span><b>${r.on_now}</b> on now</span><span><b>${r.staff}</b> staff</span>
@@ -90,6 +90,7 @@
       <form id="rest-new" class="staff-form" autocomplete="off">
         <input name="code" placeholder="code, e.g. rays" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <input name="name" placeholder="restaurant name" maxlength="60" required>
+        <input name="address" placeholder="street address, city, state (the manager can fill it in)" maxlength="160">
         <select name="tz" aria-label="time zone">${zones.map(z => `<option>${esc(z)}</option>`).join('')}</select>
         <button type="submit">add</button>
       </form>`;
@@ -144,7 +145,7 @@
     const code = f.code.value.trim().toLowerCase();
     if (restaurants.some(r => r.code === code)) { flash('that code is taken'); return; }
     try {
-      const list = await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true });
+      const list = await call('st_owner_restaurant_save', { p_code: code, p_name: f.name.value, p_timezone: f.tz.value, p_active: true, p_address: f.address.value });
       const added = list.find(r => r.code === code);
       await loadOverview();
       flash(`added ${esc(added ? added.name : '')}. invite its manager from its card below (setup code <b>${esc(added && added.setup_code || '')}</b>).`, 'ok', 8000);
@@ -179,7 +180,7 @@
         currentFloor = await call('st_owner_floor', { p_code: code });
         if (!$('night').value) $('night').value = ServTekReports.nightOf(new Date(Date.now() - 864e5).toISOString(), floorConfig());
         await loadNight();
-      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').active.checked = current.active; }
+      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').address.value = current.address || ''; $('rest-edit').active.checked = current.active; }
     })().catch(e => flash(`couldn’t load: ${esc(e.message)}`));
   }
   $('rd-nav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) showSub(b.dataset.sub); });
@@ -243,7 +244,7 @@
     e.preventDefault(); const f = e.target;
     if (!f.active.checked && current.active && !confirm(`turn ServTek off at ${current.name}? everyone there is logged out.`)) return;
     try {
-      restaurants = await call('st_owner_restaurant_save', { p_code: current.code, p_name: f.name.value, p_timezone: '', p_active: f.active.checked });
+      restaurants = await call('st_owner_restaurant_save', { p_code: current.code, p_name: f.name.value, p_timezone: '', p_active: f.active.checked, p_address: f.address.value });
       current = restaurants.find(r => r.code === current.code); $('rd-title').textContent = current.name;
       flash('saved.', 'ok', 1500);
     } catch (x) { flash(`not saved — ${esc(x.message)}`); }

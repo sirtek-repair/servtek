@@ -24,6 +24,7 @@
     if (!$('r-name').value.trim() || $('r-name').dataset.auto === '1') { $('r-name').value = r.name; $('r-name').dataset.auto = '1'; }
     zonesFor(r.timezone);
     if (r.manager && !$('m-name').value.trim()) $('m-name').value = r.manager;
+    if (r.address && !$('r-addr').value.trim()) $('r-addr').value = r.address;
     $('r-fields').classList.remove('hidden');
     $('r-name').focus();
   }
@@ -100,6 +101,7 @@
   function check(n) {
     if (n === 1 && !checked) return 'enter your setup code';
     if (n === 1 && $('r-name').value.trim().length < 2) return 'enter your restaurant’s name';
+    if (n === 1 && ($('r-addr').value.trim().length < 8 || !/\d/.test($('r-addr').value))) return 'enter your restaurant’s street address, city and state';
     if (n === 2) {
       if (!$('m-name').value.trim()) return 'enter your name';
       if (!/^\d{4,8}$/.test($('pin1').value)) return 'your pin is 4–8 digits';
@@ -114,6 +116,7 @@
   }
   function summary() {
     $('summary').innerHTML = `<div class="examples"><span><b>restaurant</b> <span class="summary-v">${esc($('r-name').value.trim())}</span></span>
+      <span><b>address</b> <span class="summary-v">${esc($('r-addr').value.trim())}</span></span>
       <span><b>manager</b> <span class="summary-v">${esc($('m-name').value.trim())}</span></span><span><b>time zone</b> ${esc($('tz').value.replace('_', ' '))}</span></div>`;
   }
   $('back').addEventListener('click', () => { if (step > 1) show(step - 1); });
@@ -139,7 +142,7 @@
     $('next').disabled = true; $('next').textContent = 'creating…';
     try {
       result = await ServTek.rpc('st_signup', {
-        p_setup: checked.setup, p_restaurant: $('r-name').value, p_manager: $('m-name').value, p_pin: $('pin1').value,
+        p_setup: checked.setup, p_restaurant: $('r-name').value, p_address: $('r-addr').value, p_manager: $('m-name').value, p_pin: $('pin1').value,
         p_tables: parseSeats($('tables').value), p_bar: parseSeats($('bar').value),
         p_areas: areas().map(a => ({ name: a.name, kind: a.kind, count: +a.count })), p_timezone: $('tz').value,
       }, { auth: false });
@@ -155,7 +158,7 @@
       // send them back to the step the problem is on
       const msg = (err.message || '').toLowerCase();
       if (/setup code|already set up|turned off/.test(msg)) { checked = null; $('r-fields').classList.add('hidden'); }
-      const back = /setup code|already set up|turned off|restaurant’s name|time zone/.test(msg) ? 1 : /pin|your name/.test(msg) ? 2 : /table numbers|bar seats/.test(msg) && !/area/.test(msg) ? 3 : /area|how many/.test(msg) ? 4 : 0;
+      const back = /setup code|already set up|turned off|restaurant’s name|street address|time zone/.test(msg) ? 1 : /pin|your name/.test(msg) ? 2 : /table numbers|bar seats/.test(msg) && !/area/.test(msg) ? 3 : /area|how many/.test(msg) ? 4 : 0;
       if (back) { const text = $('error').textContent; show(back); $('error').textContent = text; }
     } finally { $('next').disabled = false; if (step === LAST) $('next').textContent = 'create my restaurant'; }
   });

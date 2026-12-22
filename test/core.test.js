@@ -640,7 +640,8 @@ test('host → runner: the host asks for side plates, a runner takes it ("on my 
 
 test('sign-up: the owner adds a restaurant, its manager sets it up with the one-time setup code', async () => {
   const ow = env.owner;
-  const list = (await ow.call('st_owner_restaurant_save', { p_code: 'gus', p_name: 'Gus', p_timezone: 'America/Chicago', p_active: true })).body;
+  const list = (await ow.call('st_owner_restaurant_save', { p_code: 'gus', p_name: 'Gus', p_timezone: 'America/Chicago', p_active: true, p_address: '1 Elm St, Austin, TX' })).body;
+  assert.equal(list.find(r => r.code === 'gus').address, '1 Elm St, Austin, TX');
   const setup = list.find(r => r.code === 'gus').setup_code;
   assert.match(setup, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   assert.equal((await env.db.query(`select setup_code from st_restaurants where code = 'millys'`)).rows[0].setup_code, null, 'Milly’s never gets a setup code');
@@ -651,12 +652,13 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   // wrong code, then the right one typed loosely
   assert.equal((await env.rpc('st_signup_check', { p_setup: 'AAAA-AAAA' })).body.error, 'ST404');
   const chk = (await env.rpc('st_signup_check', { p_setup: ` ${setup.replace('-', '').toLowerCase()} ` })).body;
-  assert.deepEqual([chk.code, chk.name, chk.timezone, chk.manager], ['gus', 'Gus', 'America/Chicago', 'Dee Lane']);
+  assert.deepEqual([chk.code, chk.name, chk.timezone, chk.manager, chk.address], ['gus', 'Gus', 'America/Chicago', 'Dee Lane', '1 Elm St, Austin, TX']);
   const areas = [{ name: 'Patio', kind: 'tables', count: 6 }, { name: 'Rooftop Bar', kind: 'bar', count: 4 }];
-  const go = p => env.rpc('st_signup', { p_setup: setup, p_restaurant: 'Gus’s Tavern', p_manager: 'Dee', p_pin: '246802', p_tables: ['1', '2', '3'],
+  const go = p => env.rpc('st_signup', { p_setup: setup, p_restaurant: 'Gus’s Tavern', p_address: '12 Oak Ave, Austin, TX 78701', p_manager: 'Dee', p_pin: '246802', p_tables: ['1', '2', '3'],
     p_bar: ['B1', 'B2'], p_areas: areas, p_timezone: 'America/Chicago', ...p });
   // checks run before anything is saved
   assert.match((await go({ p_restaurant: '' })).body.message, /restaurant’s name/);
+  assert.match((await go({ p_address: 'Austin' })).body.message, /street address/);
   assert.match((await go({ p_pin: '12' })).body.message, /4–8 digits/);
   assert.match((await go({ p_tables: [], p_bar: [] })).body.message, /table numbers or bar seats/);
   assert.match((await go({ p_areas: [{ name: 'Patio', kind: 'tables', count: 0 }] })).body.message, /How many/);
@@ -665,8 +667,8 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.code, 'gus'); assert.equal(r.body.name, 'Gus’s Tavern'); assert.ok(r.body.token);
   assert.equal(r.body.user.restaurant.code, 'gus'); assert.equal(r.body.user.display_name, 'Dee');
-  const row = (await env.db.query(`select name, setup_code, floor from st_restaurants where code = 'gus'`)).rows[0];
-  assert.equal(row.name, 'Gus’s Tavern'); assert.equal(row.setup_code, null, 'the code works once');
+  const row = (await env.db.query(`select name, address, setup_code, floor from st_restaurants where code = 'gus'`)).rows[0];
+  assert.equal(row.name, 'Gus’s Tavern'); assert.equal(row.address, '12 Oak Ave, Austin, TX 78701'); assert.equal(row.setup_code, null, 'the code works once');
   const f = row.floor;
   assert.deepEqual(Object.keys(f.sides).sort(), ['bar', 'rooftop_bar']);
   assert.deepEqual(f.sections.map(x => [x.id, x.side, x.seats]),

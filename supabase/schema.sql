@@ -55,6 +55,8 @@ alter table st_restaurants add column if not exists setup_code text;
 create unique index if not exists st_restaurants_setup_code on st_restaurants (setup_code) where setup_code is not null;
 -- Who the owner invited to set it up (staff contact only, never guests); shown on the owner screen.
 alter table st_restaurants add column if not exists invite_name text;
+-- Street address, so two restaurants with the same name (two Milly's) are easy to tell apart.
+alter table st_restaurants add column if not exists address text;
 alter table st_restaurants add column if not exists invite_email text;
 alter table st_restaurants add column if not exists invited_at timestamptz;
 -- guest wi-fi used to be one setting for the whole database: it belongs to Milly's
@@ -829,6 +831,7 @@ end $$;
 -- Sign-up with a setup code: the owner adds a restaurant on the owner screen and gives its manager the one-time setup code.
 -- st_signup_check(code) → {code, name, timezone} so the page can show the restaurant (wrong codes count as failed logins).
 drop function if exists st_signup(text,text,text,text[],text[],jsonb,text);
+drop function if exists st_signup(text,text,text,text,text[],text[],jsonb,text);
 create or replace function st_signup_check(p_setup text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare ck text := st_client_key(); r st_restaurants;
@@ -845,7 +848,7 @@ begin
   if exists (select 1 from st_staff where restaurant_id = r.id and not is_demo) then
     return jsonb_build_object('error', 'ST409', 'message', 'This restaurant is already set up. Log in with your PIN.');
   end if;
-  return jsonb_build_object('code', r.code, 'name', r.name, 'timezone', r.floor->>'timezone', 'manager', r.invite_name);
+  return jsonb_build_object('code', r.code, 'name', r.name, 'timezone', r.floor->>'timezone', 'manager', r.invite_name, 'address', r.address);
 end $$;
 
 -- The manager sets up the restaurant: its name (as they want it shown), themselves, their tables and bar seats, and other areas.
@@ -853,11 +856,12 @@ end $$;
 -- p_areas: other areas, [{name, kind: 'tables' | 'bar', count}]: an area of tables is served by the main bar; a bar area
 -- is its own bar side (its own bartender iPad). Everything can be changed later in admin → floor.
 -- The setup code works once. Returns {code, name, token, user}: the new manager is logged in.
-create or replace function st_signup(p_setup text, p_restaurant text, p_manager text, p_pin text, p_tables text[], p_bar text[],
+create or replace function st_signup(p_setup text, p_restaurant text, p_address text, p_manager text, p_pin text, p_tables text[], p_bar text[],
   p_areas jsonb, p_timezone text) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare nm text := left(regexp_replace(trim(coalesce(p_restaurant, '')), '\s+', ' ', 'g'), 60);
   mgr text := left(trim(coalesce(p_manager, '')), 40); chk jsonb; r st_restaurants;
+  addr text := left(regexp_replace(trim(coalesce(p_address, '')), '\s+', ' ', 'g'), 160);
   base text; n int := 2; tz text := coalesce(nullif(trim(coalesce(p_timezone, '')), ''), 'America/New_York');
   sides jsonb := '{"bar": {"label": "MAIN BAR", "header": "Main bar"}}'; secs jsonb := '[]'; ids text[] := array['tables', 'bar'];
   a jsonb; aid text; alabel text; pre text; cnt int; seats jsonb; tables jsonb; bar jsonb; seat_text text;
@@ -869,6 +873,7 @@ begin
     perform st_err('ST409', 'This restaurant is already set up. Log in with your PIN.');
   end if;
   if length(nm) < 2 then perform st_err('ST400', 'Enter your restaurant’s name'); end if;
+  if length(addr) < 8 or addr !~ '\d' then perform st_err('ST400', 'Enter your restaurant’s street address, city and state'); end if;
   if mgr = '' then perform st_err('ST400', 'Enter your name'); end if;
   if coalesce(p_pin, '') !~ '^\d{4,8}$' then perform st_err('ST400', 'Your PIN must be 4–8 digits'); end if;
   if not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
@@ -915,7 +920,7 @@ begin
     end if;
   end loop;
   perform st_floor_save_core(r.id, coalesce(r.floor, st_default_floor()) || jsonb_build_object('sides', sides, 'sections', secs, 'timezone', tz));
-  update st_restaurants set name = nm, setup_code = null where id = r.id;
+  update st_restaurants set name = nm, address = addr, setup_code = null where id = r.id;
   insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
     values (mgr, 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), r.id);
   return jsonb_build_object('code', r.code, 'name', nm) || st_login(r.code, p_pin, null);
@@ -1202,7 +1207,7 @@ declare oid bigint := st_owner_auth(p_token);
 begin
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
-      'timezone', r.floor->>'timezone', 'setup_code', r.setup_code,
+      'timezone', r.floor->>'timezone', 'setup_code', r.setup_code, 'address', r.address,
       'invite_name', r.invite_name, 'invite_email', r.invite_email, 'invited_at', r.invited_at,
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
       'managers', (select coalesce(jsonb_agg(s.display_name order by s.display_name), '[]') from st_staff s
@@ -1220,9 +1225,12 @@ begin
 end $$;
 
 -- Add a restaurant (new code) or change one: rename, turn off / on. A new restaurant starts with the default floor.
-create or replace function st_owner_restaurant_save(p_token text, p_code text, p_name text, p_timezone text, p_active boolean) returns jsonb
+drop function if exists st_owner_restaurant_save(text,text,text,text,boolean);
+create or replace function st_owner_restaurant_save(p_token text, p_code text, p_name text, p_timezone text, p_active boolean,
+  p_address text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare oid bigint := st_owner_auth(p_token); code_ text := lower(trim(coalesce(p_code, ''))); nm text := left(trim(coalesce(p_name, '')), 60);
+  addr text := nullif(left(regexp_replace(trim(coalesce(p_address, '')), '\s+', ' ', 'g'), 160), '');
   tz text := nullif(trim(coalesce(p_timezone, '')), ''); r st_restaurants;
 begin
   if tz is not null and not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
@@ -1230,13 +1238,17 @@ begin
   if r.id is null then
     if code_ !~ '^[a-z0-9-]{2,30}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
     if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
-    insert into st_restaurants (code, name, floor, active, setup_code)
+    insert into st_restaurants (code, name, floor, active, setup_code, address)
       values (code_, nm, st_default_floor() || jsonb_build_object('timezone', coalesce(tz, 'America/New_York')), coalesce(p_active, true),
-              st_new_setup_code())
+              st_new_setup_code(), addr)
       returning * into r;
     perform st_owner_note(oid, r.id, 'added restaurant', jsonb_build_object('name', nm));
   else
+    if p_address is not null and coalesce(addr, '') is distinct from coalesce(r.address, '') then
+      perform st_owner_note(oid, r.id, 'changed address', jsonb_build_object('from', r.address, 'to', addr));
+    end if;
     update st_restaurants set name = coalesce(nullif(nm, ''), name), active = coalesce(p_active, active),
+      address = case when p_address is null then address else addr end,
       floor = case when tz is null then floor else floor || jsonb_build_object('timezone', tz) end
     where id = r.id;
     if r.active and not coalesce(p_active, true) then
@@ -1392,9 +1404,9 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
-      st_signup_check(text), st_signup(text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text),
+      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
-      st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean),
+      st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
       st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
       st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text)
