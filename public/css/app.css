@@ -4,7 +4,8 @@
   --bg: #0c0c0e; --surface: #18181b; --surface2: #27272a; --border: #3f3f46;
   --text: #fafafa; --muted: #71717a; --soft: #a1a1aa;
   --accent: #a3823f; --accent-ink: #0c0c0e; /* ServTek brand gold, deep */
-  /* the one gold shimmer: every gold button and the app icon use this (static, nothing moves) */
+  /* the shared shimmers (static, nothing moves): slate buttons and banners; gold buttons and the app icon */
+  --slate-shimmer: linear-gradient(180deg, rgba(240, 247, 252, .30) 0%, rgba(240, 247, 252, 0) 48%), linear-gradient(135deg, #9bb5c8 0%, #7C9AB0 45%, #5a7689 100%);
   --gold-shimmer: linear-gradient(180deg, rgba(255, 248, 228, .28) 0%, rgba(255, 248, 228, 0) 48%), linear-gradient(135deg, #c4a262 0%, #a3823f 45%, #7f6330 100%);
   --slate: #7C9AB0; --slate-ink: #0c0c0e; --slate-tint: #1d2630; /* ServTek slate: where you are / what is picked */
   --green: var(--slate); --green-ink: var(--slate-ink); /* no green anywhere: anything that was green is slate */
@@ -169,8 +170,8 @@ body.bar .topbar .page-title, body.host .topbar .page-title { color: var(--text)
 /* ---------- flash ---------- */
 .flash { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 680px; margin: 0 auto; padding: 14px 16px; border-radius: var(--radius); display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 15px; z-index: 20; box-shadow: 0 6px 30px #000c; }
 .flash span { text-transform: none; }
-.flash.ok { background: var(--slate); color: var(--slate-ink); }
-.flash.sent { background-color: var(--accent); background-image: var(--gold-shimmer); color: var(--accent-ink); border: 1px solid #8f7236; } /* something was sent: gold */
+/* pop-up banners (sent, saved, alerts on): slate with the slate shimmer */
+.flash.ok, .flash.sent { background-color: var(--slate); background-image: var(--slate-shimmer); color: var(--slate-ink); border: 1px solid #6a8599; }
 .flash.bad { background: var(--red); color: #fff; }
 .flash.info { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
 .flash button { margin-left: auto; background: #0003; padding: 10px 16px; font-weight: 700; color: inherit; flex: none; }
@@ -514,8 +515,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* Premium slate on the slate action buttons: the same static metallic treatment as the gold ones (nothing moves).
    Not on selected toggles, where slate just means "picked". */
 .act-done, .req.late .act-done, .send.self, .btn-small.slate, .suggest button.exact {
-  background-image: linear-gradient(180deg, rgba(240, 247, 252, .30) 0%, rgba(240, 247, 252, 0) 48%),
-                    linear-gradient(135deg, #9bb5c8 0%, #7C9AB0 45%, #5a7689 100%);
+  background-image: var(--slate-shimmer);
   box-shadow: inset 0 1px 0 rgba(235, 245, 252, .5), inset 0 -1px 0 rgba(15, 30, 45, .28), 0 1px 2px rgba(0, 0, 0, .35);
   border-color: #6a8599;
   color: var(--slate-ink);

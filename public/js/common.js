@@ -10,6 +10,8 @@
 (function () {
   const ServTek = {};
   const SB = window.SERVTEK_SUPABASE || {};
+  // The version this page loaded (stamped on every publish). Used to reload screens left open when a new one is out.
+  const BUILD = (() => { try { return new URL(document.currentScript.src).searchParams.get('v'); } catch { return null; } })();
   const TOKEN_KEY = 'servtek_token';
   const USER_KEY = 'servtek_user';
   let clockOffset = 0; // serverNow - deviceNow, ms
@@ -405,6 +407,24 @@
     document.addEventListener('pointerdown', grab, { passive: true }); // some browsers need a tap first
     grab();
   };
+
+  // Screens that stay open all shift (the bar iPad) pick up a new version by themselves: every 90 seconds check
+  // version.json, and reload once nobody is typing or has a card open.
+  (function () {
+    if (!BUILD) return;
+    let newer = false;
+    const safe = () => document.visibilityState === 'visible' && !document.querySelector('.overlay')
+      && ![...document.querySelectorAll('textarea, input:not([type=hidden])')].some(el => el.value && el.value.trim())
+      && !document.querySelector('.mic.listening');
+    const check = async () => {
+      if (!newer) {
+        try { const r = await fetch('version.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); newer = !!j.v && j.v !== BUILD; } } catch {}
+      }
+      if (newer && safe()) location.reload();
+    };
+    setInterval(check, 90000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  })();
 
   ServTek.logout = async () => { try { await ServTek.rpc('st_logout', {}, { timeoutMs: 3000 }); } catch {} ServTek.clearSession(); location.replace('index.html'); };
 

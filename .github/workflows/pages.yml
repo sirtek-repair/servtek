@@ -20,6 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # Every publish gets its own version: scripts and styles load fresh, and screens that stay open all shift
+      # (bar iPads) see version.json change and reload themselves when nobody is typing.
+      - name: Stamp version
+        run: |
+          V="${GITHUB_SHA::8}"
+          sed -i -E "s/\?v=[0-9A-Za-z]+\"/?v=$V\"/g" public/*.html
+          printf '{"v":"%s"}\n' "$V" > public/version.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
