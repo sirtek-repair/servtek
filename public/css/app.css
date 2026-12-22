@@ -454,3 +454,10 @@ body.runner .presets { margin-top: 10px; }
 .overlay-box .demo-tip { text-transform: none; line-height: 1.5; }
 /* slate on everyday surfaces: input focus anywhere, section labels */
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--slate); }
+/* host quick hits: one item each; side plates says "large" (small ones are out by the bar) */
+.host-presets { grid-template-columns: repeat(4, 1fr); }
+.host-presets button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.15; padding: 6px 4px; }
+.host-presets button small { font-size: 11px; font-weight: 500; color: var(--soft); letter-spacing: .04em; }
+.host-presets button.on { background: var(--slate); color: var(--slate-ink); border-color: var(--slate); }
+.host-presets button.on small { color: var(--slate-ink); }
+.host-ask .qty-row { margin: 4px 0 2px; }

@@ -33,15 +33,21 @@
   <h2 class="label host-ask-label">need from a runner</h2>
   <p class="hint">a server needs something brought to the host stand: tap a quick hit, type it, or tap mic and say it.</p>
   <div class="host-ask">
-    <div class="presets">
-      <button class="tap" type="button" data-type="condiment" data-fill="Condiments">condiments</button>
-      <button class="tap" type="button" data-type="plates" data-fill="Side plates">side plates</button>
+    <div class="presets host-presets">
+      <button class="tap" type="button" data-type="plates" data-fill="Large side plates">side plates<small>large</small></button>
       <button class="tap" type="button" data-type="boxes" data-fill="Boxes">boxes</button>
+      <button class="tap" type="button" data-type="condiment" data-fill="Ketchup">ketchup</button>
+      <button class="tap" type="button" data-type="condiment" data-fill="Salt">salt</button>
+      <button class="tap" type="button" data-type="condiment" data-fill="Pepper">pepper</button>
+      <button class="tap" type="button" data-type="condiment" data-fill="Hot sauce">hot sauce</button>
+      <button class="tap" type="button" data-type="condiment" data-fill="Mayo">mayo</button>
+      <button class="tap" type="button" data-type="condiment" data-fill="Aioli">aioli</button>
     </div>
     <div class="textrow">
       <textarea id="hreq-text" placeholder="type or tap mic" maxlength="200" autocomplete="off" autocorrect="on"></textarea>
       <button class="mic" id="hreq-mic" type="button" aria-label="Dictate"><span class="dot"></span><span class="mic-label">mic</span></button>
     </div>
+    <div class="qty-row"><span>how many</span><div class="stepper" id="hqty"></div></div>
     <div class="type-line" id="hreq-note"></div>
     <button class="send" id="hsend" type="button">send to runner</button>
   </div>
