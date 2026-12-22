@@ -59,7 +59,7 @@
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
 
   // ---------- restaurants overview ----------
-  const deviceLink = code => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}index.html?r=${encodeURIComponent(code)}`;
+  const deviceLink = () => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}`; // one address for every restaurant: the PIN picks it
   async function loadOverview() {
     try { restaurants = await call('st_owner_restaurants'); } catch (e) { flash(`couldn’t load: ${esc(e.message)}`); return; }
     const zones = ServTekFloor.ZONES;
@@ -103,7 +103,7 @@
     $('rest-overview').classList.add('hidden'); $('rest-detail').classList.remove('hidden');
     $('rd-title').textContent = current.name;
     $('rd-link').innerHTML = current.demo ? 'the demo restaurant (pin demo).' :
-      `link for their devices: <a href="${esc(deviceLink(code))}">${esc(deviceLink(code))}</a>`;
+      `their devices use <a href="${esc(deviceLink())}">${esc(deviceLink())}</a>; each PIN logs into this restaurant`;
     floorEditor = ServTekFloorEditor($('rd-floor'), {
       load: async () => (currentFloor = await call('st_owner_floor', { p_code: code })),
       save: floor => call('st_owner_floor_save', { p_code: code, p_floor: floor }),
@@ -158,7 +158,7 @@
           <div class="full">${toggles(p.dashboards && p.dashboards.length ? p.dashboards : [p.role])}</div>
           <button type="button" data-save="${p.id}">save</button>
         </div>`).join('')}</div>
-      <p class="note">pins only need to be different within this restaurant. turning a login off or changing its pin logs that person out.</p>`;
+      <p class="note">every pin must be different across all restaurants (the pin alone picks the restaurant). turning a login off or changing its pin logs that person out.</p>`;
   }
   async function saveStaff(fields) {
     try { renderStaff(await call('st_owner_staff_save', { p_code: current.code, ...fields })); flash('saved.', 'ok', 1500); }

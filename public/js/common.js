@@ -25,9 +25,6 @@
   ServTek.token = () => localStorage.getItem(TOKEN_KEY);
   ServTek.user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; } };
   ServTek.setSession = (token, user) => { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); };
-  // The restaurant this device belongs to (its code, e.g. millys). Kept when someone logs out.
-  ServTek.restaurant = () => localStorage.getItem('servtek_restaurant');
-  ServTek.setRestaurant = c => { if (c) localStorage.setItem('servtek_restaurant', String(c).trim().toLowerCase()); else localStorage.removeItem('servtek_restaurant'); };
   ServTek.clearSession = () => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); };
   const toLogin = () => { if (!/index\.html$|\/$/.test(location.pathname)) location.replace('index.html'); };
 
@@ -52,7 +49,7 @@
       throw Object.assign(new Error('No connection to ServTek'), { network: true });
     } finally { clearTimeout(t); }
     if (res.ok && data && data.error && /^ST/.test(data.error)) {
-      throw Object.assign(new Error(data.message || 'Error'), { status: STATUS[data.error] || 400, code: data.error });
+      throw Object.assign(new Error(data.message || 'Error'), { status: STATUS[data.error] || 400, code: data.error, data });
     }
     if (res.ok) return data;
     if (data && data.code === 'PGRST202') {

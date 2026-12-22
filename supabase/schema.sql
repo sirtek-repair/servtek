@@ -80,9 +80,16 @@ alter table st_staff add column if not exists restaurant_id bigint references st
 update st_staff s set restaurant_id = (select r.id from st_restaurants r where r.code = case when s.is_demo then 'demo' else 'millys' end)
   where restaurant_id is null;
 alter table st_staff alter column restaurant_id set not null;
--- PINs are unique within a restaurant (two restaurants can both have a 1234).
+-- PINs are unique across every restaurant: the PIN alone tells ServTek who it is and which restaurant they work at.
 drop index if exists st_staff_pin_key;
-create unique index if not exists st_staff_pin_key_r on st_staff (restaurant_id, pin_key) where active;
+drop index if exists st_staff_pin_key_r;
+do $$ begin
+  if exists (select pin_key from st_staff where active and pin_key is not null group by pin_key having count(*) > 1) then
+    raise notice 'Two active people share a PIN; logins with that PIN ask a manager to change one of them.';
+  else
+    create unique index if not exists st_staff_pin_key_all on st_staff (pin_key) where active;
+  end if;
+end $$;
 create index if not exists st_staff_restaurant on st_staff (restaurant_id);
 -- (Owner powers moved to the separate owner account in st_owners; this old flag is no longer used.)
 alter table st_staff add column if not exists is_owner boolean not null default false;
@@ -324,32 +331,35 @@ language sql stable as $$
     nullif(current_setting('request.headers', true), '')::json->>'x-forwarded-for', ''), ',', 1)), ''), 'all');
 $$;
 
--- PIN-only login at one restaurant (the device is linked to it by the restaurant's code).
--- Returns {token, user} on success, or {error, message} for a wrong PIN or an unknown restaurant.
+-- PIN-only login: the PIN says who it is and which restaurant. p_restaurant (optional) limits it to one restaurant.
+-- Returns {token, user} on success, or {error, message} for a wrong PIN, a turned-off restaurant, or a bar iPad that
+-- still needs its side ({error: 'ST_SIDE', sides}).
 -- Someone with one dashboard goes straight to it; with several, user.role is null until st_switch picks one.
 drop function if exists st_login(text,text);
 create or replace function st_login(p_restaurant text, p_pin text, p_side text default null)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare s st_staff; tok text; hrs int := st_setting_int('session_hours', 16); allowed text[]; role_ text; side_ text; rid bigint;
   pin text := trim(coalesce(p_pin, '')); k text := st_pin_key(lower(trim(coalesce(p_pin, '')))); ck text := st_client_key(); n int;
+  code_ text := nullif(lower(trim(coalesce(p_restaurant, ''))), '');
 begin
   if (select count(*) from st_login_failures where username = ck and failed_at > now() - interval '5 minutes') >= 20 then
     perform st_err('ST429', 'Too many wrong PINs. Wait 5 minutes or ask a manager.');
   end if;
-  select id into rid from st_restaurants where code = lower(trim(coalesce(p_restaurant, '')));
-  if rid is null then
-    insert into st_login_failures (username) values (ck);
-    return jsonb_build_object('error', 'ST404', 'message', 'Unknown restaurant code');
+  if code_ is not null then
+    select id into rid from st_restaurants where code = code_;
+    if rid is null then
+      insert into st_login_failures (username) values (ck);
+      return jsonb_build_object('error', 'ST404', 'message', 'Unknown restaurant code');
+    end if;
   end if;
-  if not (select active from st_restaurants where id = rid) then
-    return jsonb_build_object('error', 'ST403', 'message', 'ServTek is turned off for this restaurant');
-  end if;
-  select * into s from st_staff where restaurant_id = rid and pin_key = k and active;
+  select count(*) into n from st_staff where pin_key = k and active and (rid is null or restaurant_id = rid);
+  if n > 1 then perform st_err('ST409', 'Two people share this PIN. A manager needs to change one of them.'); end if;
+  select * into s from st_staff where pin_key = k and active and (rid is null or restaurant_id = rid);
   if not found and pin ~ '^\d{4,8}$' then
     -- people added before PIN-only login: check their PIN once, then store the lookup key
-    select count(*) into n from st_staff where restaurant_id = rid and pin_key is null and active and pin_hash = crypt(pin, pin_hash);
+    select count(*) into n from st_staff where pin_key is null and active and (rid is null or restaurant_id = rid) and pin_hash = crypt(pin, pin_hash);
     if n > 1 then perform st_err('ST409', 'Two people share this PIN. A manager needs to change one of them.'); end if;
-    select * into s from st_staff where restaurant_id = rid and pin_key is null and active and pin_hash = crypt(pin, pin_hash);
+    select * into s from st_staff where pin_key is null and active and (rid is null or restaurant_id = rid) and pin_hash = crypt(pin, pin_hash);
     if found then update st_staff set pin_key = k where id = s.id; end if;
   end if;
   if s.id is null then
@@ -357,11 +367,17 @@ begin
     insert into st_login_failures (username) values (ck);
     return jsonb_build_object('error', 'ST401', 'message', 'Wrong PIN');
   end if;
+  if not (select active from st_restaurants where id = s.restaurant_id) then
+    return jsonb_build_object('error', 'ST403', 'message', 'ServTek is turned off for this restaurant');
+  end if;
   allowed := st_allowed_dashboards(s.dashboards);
   if cardinality(allowed) = 0 then perform st_err('ST403', 'No dashboards are turned on for you. Ask a manager.'); end if;
   if cardinality(allowed) = 1 then role_ := allowed[1]; end if;
   if role_ = 'bartender' then
-    if coalesce(p_side, '') = '' then perform st_err('ST_SIDE', 'Pick the bar side for this iPad'); end if;
+    if coalesce(p_side, '') = '' then
+      return jsonb_build_object('error', 'ST_SIDE', 'message', 'Pick the bar side for this iPad',
+        'sides', (select floor->'sides' from st_restaurants where id = s.restaurant_id));
+    end if;
     side_ := left(p_side, 40);
   end if;
   tok := encode(gen_random_bytes(32), 'hex');
@@ -662,16 +678,23 @@ begin
   return st_staff_list_core(a.rid);
 end $$;
 
--- PIN rules: 4–8 digits for everyone; unique per person within the restaurant.
+-- PIN rules: 4–8 digits for everyone; unique per person across every restaurant (the PIN alone picks the restaurant).
+-- p_rid is kept for callers; the message never says where a taken PIN is used.
 drop function if exists st_check_pin(text, boolean, bigint);
 create or replace function st_check_pin(p_pin text, p_manager boolean, p_except bigint, p_rid bigint) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 begin
   if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PIN must be 4–8 digits'); end if;
-  if exists (select 1 from st_staff where active and restaurant_id = p_rid and id is distinct from p_except
+  -- "already used" tells whether a PIN exists somewhere, so setting PINs is held to the same pace as wrong logins
+  -- (20 per 5 minutes per device). Each PIN that is set counts; a refused one rolls back, but needs ~hundreds of set ones per hit.
+  if (select count(*) from st_login_failures where username = 'pin:' || st_client_key() and failed_at > now() - interval '5 minutes') >= 20 then
+    perform st_err('ST429', 'Too many PIN changes. Wait 5 minutes.');
+  end if;
+  if exists (select 1 from st_staff where active and id is distinct from p_except
                and (pin_key = st_pin_key(p_pin) or (pin_key is null and pin_hash = crypt(p_pin, pin_hash)))) then
     perform st_err('ST400', 'That PIN is already used by someone. Pick another.');
   end if;
+  insert into st_login_failures (username) values ('pin:' || st_client_key());
 end $$;
 
 drop function if exists st_staff_save(text,bigint,text,text,text[],text,boolean);
@@ -734,7 +757,7 @@ declare k text; rid bigint;
 begin
   select pin_key, restaurant_id into k, rid from st_staff where id = p_id;
   if k is null then perform st_err('ST400', 'Set a new PIN to turn this login back on'); end if;
-  if exists (select 1 from st_staff where active and restaurant_id = rid and pin_key = k and id <> p_id) then
+  if exists (select 1 from st_staff where active and pin_key = k and id <> p_id) then
     perform st_err('ST400', 'Someone else now uses this person’s PIN. Set a new PIN to turn them back on.');
   end if;
 end $$;
@@ -772,6 +795,7 @@ begin
   end if;
   if p_pin !~ '^\d{4,8}$' then perform st_err('ST400', 'PINs must be 4–8 digits'); end if;
   if coalesce(trim(p_display_name), '') = '' then perform st_err('ST400', 'Enter a name'); end if;
+  perform st_check_pin(p_pin, true, null, rid);
   insert into st_staff (display_name, role, dashboards, pin_hash, pin_key, restaurant_id)
     values (left(trim(p_display_name), 40), 'manager', array['manager'], crypt(p_pin, gen_salt('bf')), st_pin_key(p_pin), rid);
   return 'Manager created. Log in to ServTek with the restaurant code and your PIN.';

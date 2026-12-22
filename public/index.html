@@ -22,25 +22,19 @@
   <img class="logo-big" src="icons/servtek-logo-192.png" width="64" height="64" alt="">
   <h1 class="brand">ServTek</h1>
   <p class="by">by SiR Tek</p>
-  <p class="sub" id="where">staff only</p>
-  <form id="code-form" class="hidden" autocomplete="off">
-    <input id="code" placeholder="restaurant code" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" required>
-    <div class="error" id="code-error"></div>
-    <button class="btn-primary" type="submit">next</button>
-    <button class="btn-plain demo-link" type="button" id="demo2">try the demo</button>
-  </form>
-  <form id="form" class="hidden" autocomplete="off">
+  <p class="sub">staff only</p>
+  <form id="form" autocomplete="off">
     <input id="pin" placeholder="pin" type="password" inputmode="numeric" autocomplete="off" required autofocus>
     <div class="error" id="error"></div>
     <button class="btn-primary" type="submit">log in</button>
     <button class="btn-plain demo-link" type="button" id="demo">try the demo</button>
   </form>
-  <button type="button" class="btn-plain hidden" id="change-r">different restaurant?</button>
   <div id="side-pick" class="hidden">
     <h2>which bar side is this ipad?</h2>
     <div id="sides"></div>
     <button type="button" class="btn-plain" onclick="location.reload()">back</button>
   </div>
+  <a class="admin-link" href="admin.html">admin</a>
 </div>
 <script src="supabase-config.js"></script>
 <script src="js/common.js"></script>
@@ -48,25 +42,6 @@
 (function () {
   const $ = id => document.getElementById(id);
   const pick = /[?&]pick=1/.test(location.search);
-  // This device's restaurant: from a link like ...?r=millys, otherwise typed once and remembered.
-  const fromLink = new URLSearchParams(location.search).get('r');
-  if (fromLink) ServTek.setRestaurant(fromLink);
-  let place = null; // { code, name, sides }
-  async function showPlace() {
-    const code = ServTek.restaurant();
-    $('code-form').classList.toggle('hidden', !!code); $('form').classList.toggle('hidden', !code);
-    $('change-r').classList.toggle('hidden', !code);
-    if (!code) { $('where').textContent = 'staff only'; setTimeout(() => $('code').focus(), 0); return; }
-    $('where').textContent = 'staff only';
-    try {
-      place = await ServTek.rpc('st_restaurant_public', { p_code: code }, { auth: false });
-      $('where').textContent = `${place.name} · staff only`;
-    } catch (e) {
-      if (e.code === 'ST404') { ServTek.setRestaurant(null); $('code-error').textContent = 'no restaurant with that code'; return showPlace(); }
-    }
-    $('pin').focus();
-  }
-  if (ServTek.configured()) showPlace();
   if (!ServTek.configured()) {
     $('error').textContent = 'ServTek isn’t connected to Supabase yet. A manager needs to fill in supabase-config.js.';
   } else if (ServTek.token()) {
@@ -77,19 +52,18 @@
       else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(me, true); }
     }).catch(e => { if (e.network && ServTek.user()?.role) location.replace(ServTek.HOME[ServTek.user().role]); });
   }
-  let loginCode = null; // set for the demo, which has its own restaurant
+  let loginCode = null; // 'demo' for the demo account; otherwise the PIN alone picks the restaurant
   async function attempt(side) {
     $('error').textContent = '';
     try {
-      const r = await ServTek.rpc('st_login', { p_restaurant: loginCode || ServTek.restaurant(), p_pin: $('pin').value, p_side: side || null }, { auth: false });
+      const r = await ServTek.rpc('st_login', { p_restaurant: loginCode, p_pin: $('pin').value, p_side: side || null }, { auth: false });
       ServTek.setSession(r.token, r.user);
       if (r.user.role) location.replace(ServTek.HOME[r.user.role]);
       else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(r.user, true); } // several dashboards: pick one
     } catch (e) {
       if (e.code === 'ST_SIDE') {
-        const p = loginCode ? await ServTek.rpc('st_restaurant_public', { p_code: loginCode }, { auth: false }) : place;
-        $('form').classList.add('hidden'); $('change-r').classList.add('hidden'); $('side-pick').classList.remove('hidden');
-        $('sides').innerHTML = Object.entries(p.sides || {}).map(([id, s]) =>
+        $('form').classList.add('hidden'); $('side-pick').classList.remove('hidden');
+        $('sides').innerHTML = Object.entries((e.data && e.data.sides) || {}).map(([id, s]) =>
           `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('');
         return;
       }
@@ -97,17 +71,9 @@
       $('pin').value = ''; $('pin').focus();
     }
   }
-  $('form').addEventListener('submit', e => { e.preventDefault(); attempt(); });
+  $('form').addEventListener('submit', e => { e.preventDefault(); loginCode = null; attempt(); });
   const demo = () => { loginCode = 'demo'; $('pin').value = 'demo'; attempt(); };
   $('demo').addEventListener('click', demo);
-  $('demo2').addEventListener('click', demo);
-  $('code-form').addEventListener('submit', async e => {
-    e.preventDefault(); $('code-error').textContent = '';
-    const code = $('code').value.trim().toLowerCase();
-    try { await ServTek.rpc('st_restaurant_public', { p_code: code }, { auth: false }); ServTek.setRestaurant(code); showPlace(); }
-    catch (x) { $('code-error').textContent = x.network ? 'no connection to ServTek' : 'no restaurant with that code'; }
-  });
-  $('change-r').addEventListener('click', () => { ServTek.setRestaurant(null); $('code').value = ''; showPlace(); });
   $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });
 })();
 </script>
