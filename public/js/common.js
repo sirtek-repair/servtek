@@ -104,6 +104,21 @@
     return me;
   };
 
+  // iPad stray taps: when a tap re-draws the screen, the iPad can deliver that same tap again to whatever button now sits
+  // under the finger (e.g. Bartender → the first bar side). A tapped button only counts if the press started on it
+  // (or on an identical button that a live refresh just re-drew). Keyboard and code-triggered clicks are not affected.
+  (function () {
+    let down = null;
+    const key = b => b && `${b.tagName}|${JSON.stringify(b.dataset)}|${b.textContent.trim()}`;
+    document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('button, [role=button]'); down = b ? { el: b, key: key(b) } : null; }, true);
+    document.addEventListener('click', e => {
+      if (!e.isTrusted || !e.detail) return;
+      const t = e.target.closest && e.target.closest('button, [role=button]'); if (!t) return;
+      if (down && (down.el === t || down.key === key(t))) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+  })();
+
   // Pop-up cards close with a tap or click outside the card, or Esc on a computer. Only cards that have a close /
   // cancel button do (the screen picker right after login has nothing behind it, so it stays).
   (function () {
