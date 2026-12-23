@@ -15,13 +15,26 @@
 
   const stepper = (key, n) => `<button type="button" class="minus" data-step="${ServTek.esc(key)}" data-d="-1" ${n ? '' : 'disabled'} aria-label="less">−</button>
     <span class="n">${n}</span><button type="button" class="plus" data-step="${ServTek.esc(key)}" data-d="1" aria-label="more">+</button>`;
-  function renderSupplies() {
-    $('supply-grid').innerHTML = config.supplies.map(name => {
-      const n = counts[name] || 0;
-      return `<button type="button" class="supply tap-add ${n ? 'on' : ''}" data-add="${ServTek.esc(name)}">
+  let fruitOpen = false;
+  const supplyBtn = (name, extra = '') => {
+    const n = counts[name] || 0;
+    return `<button type="button" class="supply tap-add ${n ? 'on' : ''} ${extra}" data-add="${ServTek.esc(name)}">
         <span class="name">${ServTek.esc(name)}</span>
         ${n ? `<span class="qty">×${n}</span><span class="minus" role="button" tabindex="0" data-step="${ServTek.esc(name)}" data-d="-1" aria-label="one less">−</span>` : ''}
       </button>`;
+  };
+  // Fruit: one button where the first fruit would be; tap it to show every fruit, tap again to fold them away.
+  function renderSupplies() {
+    const fruit = config.supplies.filter(ServTek.isFruit);
+    const picked = fruit.reduce((t, f) => t + (counts[f] || 0), 0);
+    let placed = false;
+    $('supply-grid').innerHTML = config.supplies.map(name => {
+      if (!ServTek.isFruit(name)) return supplyBtn(name);
+      if (placed) return '';
+      placed = true;
+      return `<button type="button" class="supply fruit-toggle ${fruitOpen ? 'open' : ''} ${picked ? 'on' : ''}" data-fruit aria-expanded="${fruitOpen}">
+          <span class="name">Fruit ${fruitOpen ? '▴' : '▾'}</span>${picked ? `<span class="qty">×${picked}</span>` : ''}
+        </button>${fruitOpen ? `<div class="fruit-list">${fruit.map(f => supplyBtn(f, 'fruit-item')).join('')}</div>` : ''}`;
     }).join('');
     $('send-sup').disabled = !connected || sending;
     $('send-sup').textContent = sending ? 'sending…' : !connected ? 'not connected — can’t send' : 'Send To Busser!';
@@ -43,6 +56,7 @@
   }
 
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-fruit]')) { fruitOpen = !fruitOpen; renderSupplies(); return; }
     const add = !e.target.closest('[data-step]') && e.target.closest('[data-add]');
     if (add) { const k = add.dataset.add; counts[k] = Math.min(99, (counts[k] || 0) + 1); renderSupplies(); return; }
     const b = e.target.closest('[data-step]'); if (!b) return;
@@ -56,7 +70,7 @@
     try {
       const res = await ServTek.rpc('st_create_supplies', { p_items: items, p_client_key: key, p_side: null, p_transcript_raw: transcript });
       ServTek.notifyChanged();
-      for (const k of Object.keys(counts)) delete counts[k];
+      for (const k of Object.keys(counts)) delete counts[k]; fruitOpen = false;
       compose.reset();
       const ids = res.requests.map(r => r.id);
       flashMsg('sent', `sent to busser: ${items.map(i => config.supplies.includes(i.item_text) ? `${i.quantity} × ${ServTek.esc(i.item_text)}` : ServTek.esc(i.item_text)).join(', ')}`,

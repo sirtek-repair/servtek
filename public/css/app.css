@@ -20,7 +20,6 @@ body, button, input, textarea, select, label, div, a, span, li {
   font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif; text-transform: lowercase;
 }
 body { font-size: 14px; font-weight: 300;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   -webkit-user-select: none; user-select: none; }
 h1, h2, h3, h4 { font-family: Georgia, 'Times New Roman', serif; font-weight: normal; text-transform: lowercase; }
 .brand { text-transform: none !important; }
@@ -577,12 +576,6 @@ body.login-page::after {
 /* bar: change this iPad's side */
 .side-btn { background: transparent; color: var(--soft); border: 1px solid var(--border); font-family: Georgia, 'Times New Roman', serif; padding: 6px 12px; min-height: 40px; margin-left: 4px; }
 
-/* login screens (PIN, sign-up, owner): the page scrolls inside its own box, which iPhone and iPad home-screen apps scroll
-   reliably, with room at the bottom so the last links clear the home bar */
-html.login-html { height: 100%; overflow: hidden; }
-html.login-html body { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
-html.login-html .login { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
-
 /* bar iPad: every incoming drink is a gold card with black letters so it pops; still turns red at the overdue time (3 min) */
 body.bar #queue .req:not(.late) { background-color: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; }
 body.bar #queue .req:not(.late) .item, body.bar #queue .req:not(.late) .time,
@@ -592,3 +585,29 @@ body.bar #queue .req:not(.late) .dot { color: #0c0c0e; }
 body.bar #queue .req.covering:not(.late) { border: 2px dashed #0c0c0e; }
 body.bar #queue .req:not(.late) .tag.cover, body.bar #queue .req:not(.late) .tag.nudge, body.bar #queue .req:not(.late) .tag.edited { background: #0c0c0e; color: var(--accent); border-color: #0c0c0e; }
 body.bar #queue .req.nudged:not(.late) { box-shadow: 0 0 0 3px #fff; }
+
+/* bar: Fruit opens to show each fruit (full width under the Fruit button) */
+.supply.fruit-toggle.open { border-color: var(--slate); }
+.fruit-list { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 8px; border: 1px solid var(--slate); border-radius: var(--radius); background: var(--slate-tint); }
+
+/* Edge to edge on every device, upright or sideways: the background and top bar run under the status bar, notch and
+   home bar (status bar is translucent); only the content is kept clear of them. */
+.topbar { padding-top: calc(10px + env(safe-area-inset-top)); padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
+main { padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+.conn-banner, .covering-banner { padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
+.overlay { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.flash { left: calc(12px + env(safe-area-inset-left)); right: calc(12px + env(safe-area-inset-right)); }
+body.owner-page .login, body.owner-page #app { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+
+/* Staff login, try the demo, and every sign-up step: fixed on one screen, never scroll. The card is centred and, on a
+   screen too small for it, scaled down to fit (common.js). Phones held sideways put the logo left and the pad / form right. */
+body.login-page:not(.owner-page) { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; display: flex; align-items: center; justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; min-height: 0; }
+body.login-page:not(.owner-page) > .login { margin: 0; width: 100%; flex: none; transform-origin: center center; box-sizing: border-box; }
+@media (orientation: landscape) and (max-height: 620px) {
+  body.login-page:not(.owner-page) > .login { max-width: 860px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 40px; align-items: center; }
+  body.login-page:not(.owner-page) > .login > * { grid-column: 1; }
+  body.login-page:not(.owner-page) > .login > form, body.login-page:not(.owner-page) > .login > #demo-view,
+  body.login-page:not(.owner-page) > .login > #side-pick { grid-column: 2; grid-row: 1 / span 30; }
+  body.login-page:not(.owner-page) .login-foot { margin-top: 18px; }
+}

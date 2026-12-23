@@ -119,6 +119,28 @@
     }, true);
   })();
 
+  // Login screens never scroll: if the card is taller or wider than the screen, scale it down to fit (never up).
+  // Skipped while the on-screen keyboard is showing, so it doesn't shrink the card.
+  (function () {
+    const fit = () => {
+      const b = document.body, el = b && b.classList.contains('login-page') && !b.classList.contains('owner-page') && b.querySelector(':scope > .login');
+      if (!el) return;
+      const vv = window.visualViewport; if (vv && vv.height < innerHeight * 0.75) return; // on-screen keyboard showing
+      el.style.transform = '';
+      const cs = getComputedStyle(b);
+      const h = b.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), w = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const s = Math.min(1, h / el.offsetHeight, w / el.offsetWidth);
+      if (s < 0.999) el.style.transform = `scale(${s.toFixed(3)})`;
+    };
+    const start = () => {
+      fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 250));
+      const el = document.querySelector('body > .login'); if (el && window.ResizeObserver) new ResizeObserver(fit).observe(el);
+      document.addEventListener('focusout', () => setTimeout(fit, 300));
+      if (document.fonts) document.fonts.ready.then(fit);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+
   // Pop-up cards close with a tap or click outside the card, or Esc on a computer. Only cards that have a close /
   // cancel button do (the screen picker right after login has nothing behind it, so it stays).
   (function () {
@@ -490,6 +512,15 @@
 
   // ---------- the restaurant's floor ----------
   let lastConfig = null;
+  // Fruit: grouped under one "Fruit" button on the bar. Limes and Lemons are always offered, next to the other fruit.
+  ServTek.isFruit = name => /^(oranges?|limes?|lemons?|grapefruits?|cherry|cherries|pineapples?|strawberr(y|ies)|blackberr(y|ies)|raspberr(y|ies)|blueberr(y|ies)|apples?|peaches|peach|watermelons?|passion ?fruits?|blood oranges?)$/i.test(String(name).trim());
+  ServTek.withFruit = list => {
+    const out = list.slice(), has = re => out.some(n => re.test(n));
+    const add = n => { const i = out.map(ServTek.isFruit).lastIndexOf(true); out.splice(i < 0 ? out.length : i + 1, 0, n); };
+    if (!has(/^limes?$/i)) add('Limes');
+    if (!has(/^lemons?$/i)) add('Lemons');
+    return out;
+  };
   ServTek.normalizeFloor = function (c, d) {
     if (!c.sides || !Array.isArray(c.sections) || !Object.keys(c.sides).length) throw new Error('the floor has no bar sides or sections yet');
     return {
@@ -497,7 +528,7 @@
       sides: Object.fromEntries(Object.entries(c.sides).map(([id, s]) => [id, { label: s.label, header: s.header || s.label }])),
       sections: c.sections.map(s => ({ id: s.id, label: s.label, seats: s.seats || '', side: s.side,
         seat_list: Array.isArray(s.seat_list) ? s.seat_list.map(String) : [] })),
-      supplies: (c.supplies || []).map(x => (typeof x === 'string' ? x : x.name)).filter(Boolean),
+      supplies: ServTek.withFruit((c.supplies || []).map(x => (typeof x === 'string' ? x : x.name)).filter(Boolean)),
       drinks: (d.drinks || []).map(x => ({ name: x.name, quick: !!x.quick, aliases: x.aliases || [] })),
       timezone: c.timezone || 'America/New_York',
       hour_blocks: c.hour_blocks || [],
