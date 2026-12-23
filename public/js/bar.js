@@ -1,6 +1,6 @@
 // Bartender iPad (one bar side).
 //   left  — drinks from the busser for this side, oldest first, one big DONE each. Red + LATE after the
-//           overdue time. If the other side has no bartender logged in, its drinks show here flagged COVERING.
+//           overdue time. If the other side has no bartender logged in, its drinks show here tagged "other side".
 //   right — "need from busser": tap a supply to add one (tap again for more, − takes one off), or type / MIC something else, then send.
 //           Below: what this side asked the busser for, with timers, until the busser taps DONE.
 (function () {
@@ -32,7 +32,7 @@
     if (!announced && snap.side) { announced = true; const just = sessionStorage.getItem('st_side_pick'); if (just) { sessionStorage.removeItem('st_side_pick'); flash(`this ipad is now <b>${ServTek.esc(sideLabel(snap.side).toLowerCase())}</b>`, 'ok', 3500); } }
     const cov = Object.keys(config.sides).filter(id => id !== snap.side && !snap.presence[id]);
     $('covering').classList.toggle('hidden', !cov.length);
-    $('covering').textContent = cov.length ? `covering ${cov.map(sideLabel).join(' + ')} — no bartender logged in there` : '';
+    $('covering').textContent = cov.length ? `also showing ${cov.map(id => sideLabel(id).toLowerCase()).join(' + ')} drinks — no bartender logged in there` : '';
     const drinks = snap.requests.filter(r => r.target_role === 'bartender');
     const sent = snap.requests.filter(r => r.target_role === 'busser');
     $('count').textContent = drinks.length ? `· ${drinks.length} open` : '';

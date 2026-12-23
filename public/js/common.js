@@ -582,7 +582,7 @@
     const dis = connected && !pending ? '' : 'disabled';
     const parts = [flow && `<span class="flow">${ServTek.esc(ServTek.FLOW_LABEL[r.target_role] || '')}</span>`,
       ServTek.where(r) && `<span class="where">${ServTek.esc(ServTek.where(r))}</span>`,
-      r.covering && `<span class="tag cover">covering</span>`,
+      r.covering && `<span class="tag cover">other side</span>`,
       r.created_by_name && `<span>from ${ServTek.esc(r.created_by_name)}</span>`,
       r.target_role === 'host' && r.dispatched_at && `<span class="tag sent">dispatched</span>`,
       r.target_role === 'run' && r.dispatched_at && `<span class="tag sent">on the way${r.dispatched_by_name ? ` · ${ServTek.esc(r.dispatched_by_name)}` : ''}</span>`,

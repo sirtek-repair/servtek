@@ -66,7 +66,14 @@
     // who is on each dashboard right now
     const od = snap.on_duty || {};
     const slot = (label, names) => `<span class="${names && names.length ? '' : 'off'}"><small>${esc(label)}</small><b class="name">${esc((names || []).join(', ') || 'nobody')}</b></span>`;
-    $('presence').innerHTML = Object.entries(config.sides).map(([id, s]) => slot(`bartender · ${s.label}`, od[`bartender:${id}`])).join('')
+    const staffed = snap.staffed_sides || [];
+    const barSlot = (id, s) => {
+      const names = od[`bartender:${id}`];
+      if (names && names.length) return slot(`bartender · ${s.label}`, names);
+      const other = staffed.find(x => x !== id);
+      return `<span class="off"><small>${esc(`bartender · ${s.label}`)}</small><b class="name">nobody</b>${other && config.sides[other] ? `<small>drinks show on ${esc(config.sides[other].label.toLowerCase())} ipad</small>` : ''}</span>`;
+    };
+    $('presence').innerHTML = Object.entries(config.sides).map(([id, s]) => barSlot(id, s)).join('')
       + slot('busser', od.busser) + slot('runner', od.runner) + slot('host', od.host);
   }
   setInterval(() => {

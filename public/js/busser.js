@@ -19,7 +19,7 @@
     const names = (snap.bartenders || {})[id] || [];
     if (names.length) return names.join(', ');
     const other = Object.keys(config.sides).find(x => x !== id && ((snap.bartenders || {})[x] || []).length);
-    return other ? `no bartender · ${config.sides[other].label.toLowerCase()} covering` : 'no bartender logged in';
+    return other ? `no bartender · shows on ${config.sides[other].label.toLowerCase()} ipad` : 'no bartender logged in';
   }
   function renderLists() {
     if (!snap) return;
