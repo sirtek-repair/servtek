@@ -320,8 +320,11 @@
     let shownAt = 0;
     const drawn = draw; draw = askSide => { drawn(askSide); shownAt = Date.now(); };
     draw(!!startAtSide);
+    let downBtn = null; // a button only counts if the finger went down on it (not a tap carried over from the list before)
+    el.onpointerdown = e => { downBtn = e.target.closest('button'); };
     el.onclick = async e => {
       const t = e.target.closest('button'); if (!t) return;
+      if (t !== downBtn && e.detail) return; // keyboard and the close-on-outside-tap helper (detail 0) still work
       if (Date.now() - shownAt < 500) return; // the tap that opened this list can't also press something on it (iPad stray tap)
       try {
         if (t.dataset.close !== undefined) el.remove();

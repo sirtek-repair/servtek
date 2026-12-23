@@ -246,7 +246,8 @@
     enterDemo('st_demo_join', { p_room: $('room').value.trim() });
   });
   let sidesShownAt = 0; // the tap that opened the side list can't pick a side
-  $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (!b || Date.now() - sidesShownAt < 500) return; sessionStorage.setItem('st_side_pick', b.dataset.side); attempt(b.dataset.side); });
+  let sideDown = null; $('sides').addEventListener('pointerdown', e => { sideDown = e.target.closest('[data-side]'); });
+  $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (!b || (b !== sideDown && e.detail) || Date.now() - sidesShownAt < 500) return; sessionStorage.setItem('st_side_pick', b.dataset.side); attempt(b.dataset.side); });
 })();
 </script>
 </body>
