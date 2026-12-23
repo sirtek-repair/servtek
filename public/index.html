@@ -170,6 +170,7 @@
       if (e.code === 'ST_SIDE') {
         heldPin = heldPin || $('pin').value;
         $('form').classList.add('hidden'); $('side-pick').classList.remove('hidden');
+        sidesShownAt = Date.now();
         $('sides').innerHTML = Object.entries((e.data && e.data.sides) || {}).map(([id, s]) =>
           `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('');
         return;
@@ -244,7 +245,8 @@
     if (!/^\d{4}$/.test($('room').value.trim())) { $('demo-error').textContent = 'the room number is 4 digits'; return; }
     enterDemo('st_demo_join', { p_room: $('room').value.trim() });
   });
-  $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (b) attempt(b.dataset.side); });
+  let sidesShownAt = 0; // the tap that opened the side list can't pick a side
+  $('sides').addEventListener('click', e => { const b = e.target.closest('[data-side]'); if (!b || Date.now() - sidesShownAt < 500) return; sessionStorage.setItem('st_side_pick', b.dataset.side); attempt(b.dataset.side); });
 })();
 </script>
 </body>

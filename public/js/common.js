@@ -125,6 +125,7 @@
 
   // Switch this device to another dashboard (bartender: pass a side).
   ServTek.switchTo = async function (role, side) {
+    if (role === 'bartender' && side) sessionStorage.setItem('st_side_pick', side);
     const r = await ServTek.rpc('st_switch', { p_role: role, p_side: side || null });
     localStorage.setItem(USER_KEY, JSON.stringify(r.user));
     location.replace(ServTek.HOME[role]);
@@ -297,7 +298,7 @@
     let el = document.getElementById('dash-picker');
     if (!el) { el = document.createElement('div'); el.id = 'dash-picker'; el.className = 'overlay'; document.body.appendChild(el); }
     const sides = config ? Object.entries(config.sides) : [];
-    const draw = (askSide) => {
+    let draw = (askSide) => {
       el.innerHTML = `<div class="overlay-box">
         <h2>${askSide ? 'which bar side is this ipad?' : 'open a dashboard'}</h2>
         ${askSide
@@ -316,9 +317,12 @@
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}
       </div>`;
     };
+    let shownAt = 0;
+    const drawn = draw; draw = askSide => { drawn(askSide); shownAt = Date.now(); };
     draw(!!startAtSide);
     el.onclick = async e => {
       const t = e.target.closest('button'); if (!t) return;
+      if (Date.now() - shownAt < 500) return; // the tap that opened this list can't also press something on it (iPad stray tap)
       try {
         if (t.dataset.close !== undefined) el.remove();
         else if (t.dataset.logout !== undefined) ServTek.logout();

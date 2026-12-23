@@ -5,7 +5,7 @@
 //           Below: what this side asked the busser for, with timers, until the busser taps DONE.
 (function () {
   const $ = id => document.getElementById(id);
-  let snap = null, config = null, connected = false, sending = false;
+  let snap = null, config = null, connected = false, sending = false, announced = false;
   const counts = {};   // supply name → quantity picked
   const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
   const compose = createComposer('sup', { onFlash: m => flash(m, 'info') });
@@ -28,7 +28,8 @@
   }
   function render() {
     if (!snap || !config) return;
-    $('side-header').textContent = String(config.sides[snap.side]?.header || sideLabel(snap.side) || 'bar').toLowerCase();
+    $('side-header').textContent = String(sideLabel(snap.side) || 'bar').toLowerCase(); // the same name as the side button tapped
+    if (!announced && snap.side) { announced = true; const just = sessionStorage.getItem('st_side_pick'); if (just) { sessionStorage.removeItem('st_side_pick'); flash(`this ipad is now <b>${ServTek.esc(sideLabel(snap.side).toLowerCase())}</b>`, 'ok', 3500); } }
     const cov = Object.keys(config.sides).filter(id => id !== snap.side && !snap.presence[id]);
     $('covering').classList.toggle('hidden', !cov.length);
     $('covering').textContent = cov.length ? `covering ${cov.map(sideLabel).join(' + ')} — no bartender logged in there` : '';
