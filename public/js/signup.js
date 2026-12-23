@@ -95,7 +95,7 @@
     if (n === LAST) summary();
     const first = document.querySelector(`.step[data-step="${n}"] input, .step[data-step="${n}"] select`);
     if (first && n < LAST) first.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    window.scrollTo(0, 0); document.body.scrollTo(0, 0);
   }
   // each step is checked before moving on
   function check(n) {
@@ -152,7 +152,7 @@
       $('d-code').textContent = result.code;
       $('d-link').textContent = link; $('d-link').href = link;
       $('signup').classList.add('hidden'); $('steps').classList.add('hidden'); $('done').classList.remove('hidden');
-      window.scrollTo(0, 0);
+      window.scrollTo(0, 0); document.body.scrollTo(0, 0);
     } catch (err) {
       $('error').textContent = err.network ? 'no connection to ServTek' : err.message;
       // send them back to the step the problem is on

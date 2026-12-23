@@ -576,3 +576,19 @@ body.login-page::after {
 
 /* bar: change this iPad's side */
 .side-btn { background: transparent; color: var(--soft); border: 1px solid var(--border); font-family: Georgia, 'Times New Roman', serif; padding: 6px 12px; min-height: 40px; margin-left: 4px; }
+
+/* login screens (PIN, sign-up, owner): the page scrolls inside its own box, which iPhone and iPad home-screen apps scroll
+   reliably, with room at the bottom so the last links clear the home bar */
+html.login-html { height: 100%; overflow: hidden; }
+html.login-html body { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+html.login-html .login { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+
+/* bar iPad: every incoming drink is a gold card with black letters so it pops; still turns red at the overdue time (3 min) */
+body.bar #queue .req:not(.late) { background-color: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; }
+body.bar #queue .req:not(.late) .item, body.bar #queue .req:not(.late) .time,
+body.bar #queue .req:not(.late) .meta, body.bar #queue .req:not(.late) .meta .where, body.bar #queue .req:not(.late) .meta span { color: #0c0c0e; }
+body.bar #queue .req:not(.late) .meta { opacity: .85; }
+body.bar #queue .req:not(.late) .dot { color: #0c0c0e; }
+body.bar #queue .req.covering:not(.late) { border: 2px dashed #0c0c0e; }
+body.bar #queue .req:not(.late) .tag.cover, body.bar #queue .req:not(.late) .tag.nudge, body.bar #queue .req:not(.late) .tag.edited { background: #0c0c0e; color: var(--accent); border-color: #0c0c0e; }
+body.bar #queue .req.nudged:not(.late) { box-shadow: 0 0 0 3px #fff; }
