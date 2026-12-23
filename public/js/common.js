@@ -301,7 +301,7 @@
       el.innerHTML = `<div class="overlay-box">
         <h2>${askSide ? 'which bar side is this ipad?' : 'open a dashboard'}</h2>
         ${askSide
-          ? sides.map(([id, s]) => `<button type="button" class="btn-big" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}</button>`).join('')
+          ? sides.map(([id, s]) => { const cur = me.role === 'bartender' && me.side === id; return `<button type="button" class="btn-big ${cur ? 'current' : ''}" data-side="${ServTek.esc(id)}">${ServTek.esc(s.label)}${cur ? ' <small>(this ipad now)</small>' : ''}</button>`; }).join('')
           : ServTek.sortDash(me.dashboards).map(d => `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-dash="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}
         ${!askSide && me.demo ? (() => {
           const room = (me.restaurant && /^demo-\d{4}$/.test(me.restaurant.code)) ? me.restaurant.code.slice(5) : null;
@@ -312,7 +312,7 @@
             : `<p class="note demo-tip">testing on several devices? log in to the demo on each one and open a different screen.</p>`;
         })() : ''}
         <div class="error" id="dash-error"></div>
-        ${askSide ? '<button type="button" class="btn-plain" data-back>back</button>'
+        ${askSide ? (startAtSide && !required ? '<button type="button" class="btn-plain" data-close>cancel</button>' : '<button type="button" class="btn-plain" data-back>back</button>')
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}
       </div>`;
     };
@@ -524,6 +524,13 @@
   // ---------- request display ----------
   // "2 × Ice" for supplies (always with a count), "Margarita" otherwise unless quantity > 1.
   // A typed supply that already says how many ("2 bar mats") isn't shown as "1 × 2 bar mats".
+  // Was it finished within 5 minutes of being sent? 'yes' / 'no', or '' while still open and under 5 minutes (or undone).
+  ServTek.doneIn5 = r => {
+    if (r.status === 'cancelled' || !r.created_at) return '';
+    const sent = Date.parse(r.created_at);
+    if (r.completed_at) return Date.parse(r.completed_at) - sent <= 300000 ? 'yes' : 'no';
+    return ServTek.serverNow() - sent > 300000 ? 'no' : '';
+  };
   ServTek.itemLabel = r => {
     const q = r.quantity || 1;
     const count = q > 1 || (r.target_role === 'busser' && !/\d/.test(r.item_text || ''));

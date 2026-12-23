@@ -76,7 +76,9 @@ test('requests CSV for a night: all rows incl. cancelled, local time, intervals,
   assert.equal(lines.length, 1 + 7);
   assert.ok(lines[0].includes('flow,section,seat,side,item_type,quantity,item_text'));
   const marg = lines.find(l => l.includes('Margarita'));
-  assert.ok(marg.includes('2026-12-18 17:30:00')); assert.ok(marg.includes(',,2,'), '120 s → 2 min'); assert.ok(marg.includes('busser → bar'));
+  assert.ok(marg.includes('2026-12-18 17:30:00')); assert.ok(marg.includes(',,2,'), '120 s → 2 min');
+  assert.ok(lines[0].includes('time_to_done_min,done_within_5min,server_visited_5min'));
+  if (/,done,/.test(marg)) assert.ok(marg.includes(',2,yes,'), 'done in 2 min → done within 5 min: yes'); assert.ok(marg.includes('busser → bar'));
   assert.ok(lines.find(l => l.includes('Fries')).includes(',TABLES,T3,'));
   assert.ok(lines.find(l => l.includes('Ice')).includes(',supply,2,Ice,'));
   assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));

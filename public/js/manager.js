@@ -150,6 +150,7 @@
           ? `<span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>`
           : `<span class="meta">${r.target_role === 'host' && r.dispatched_at ? `dispatched by ${esc(r.dispatched_by_name)} in ${dur(r.host_response_sec)} · ` : ''}${
               r.status === 'done' ? `done by ${esc(r.completed_by_name)} in ${dur(r.bartender_completion_sec)}` : r.status === 'cancelled' ? `undone by ${esc(r.cancelled_by_name)}` : ''}</span>`}
+        ${(() => { const d = ServTek.doneIn5(r); return r.status === 'cancelled' ? '' : `<span class="in5 ${d}">done in 5 min: <b>${d || '…'}</b></span>`; })()}
         ${visit}${heard}
       </div>`;
     }).join('') : '<p class="note">No requests for this night.</p>';

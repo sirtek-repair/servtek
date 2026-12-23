@@ -107,18 +107,25 @@
   }
   const toCsv = (header, rows) => [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
   // Whole minutes, rounded up, never below 1: up to 60 s → 1, 60.5 s → 2.
+  // finished within 5 minutes of being sent: 'yes' / 'no', or '' while still open and under 5 minutes (or undone)
+  const doneIn5 = r => {
+    if (r.status === 'cancelled' || !r.created_at) return '';
+    const sent = Date.parse(r.created_at);
+    if (r.completed_at) return Date.parse(r.completed_at) - sent <= 300000 ? 'yes' : 'no';
+    return Date.now() - sent > 300000 ? 'no' : '';
+  };
   const minutesUp = x => (x == null ? null : Math.max(1, Math.ceil(x / 60)));
 
   function requestsCsv(nrowsAll, c) {
     const header = ['id', 'night', 'hour_block', 'created_at_utc', 'created_local', 'flow', 'section', 'seat', 'side',
       'item_type', 'quantity', 'item_text', 'transcript_raw', 'created_by', 'created_by_role', 'dispatched_at_utc', 'dispatched_by',
       'completed_at_utc', 'completed_by', 'escalated_at_utc', 'cancelled_at_utc', 'cancelled_by', 'nudge_count', 'last_nudged_by', 'status',
-      'host_dispatch_min', 'runner_on_the_way_min', 'time_to_done_min', 'server_visited_5min'];
+      'host_dispatch_min', 'runner_on_the_way_min', 'time_to_done_min', 'done_within_5min', 'server_visited_5min'];
     return toCsv(header, nrowsAll.map(r => [
       r.id, r.night, r.hour_block, r.created_at, localTime(r.created_at, c), FLOWS[r.target_role || 'bartender'], r.section ? r.section_label : '', r.seat, r.side_label,
       r.item_type, r.quantity ?? 1, r.item_text, r.transcript_raw, r.created_by_name, r.created_by_role, r.dispatched_at, r.dispatched_by_name,
       r.completed_at, r.completed_by_name, r.escalated_at, r.cancelled_at, r.cancelled_by_name, r.nudge_count ?? 0, r.nudged_by_name, r.status,
-      minutesUp(r.host_response_sec), minutesUp(r.runner_pickup_sec), minutesUp(r.bartender_completion_sec), r.visit_check]));
+      minutesUp(r.host_response_sec), minutesUp(r.runner_pickup_sec), minutesUp(r.bartender_completion_sec), doneIn5(r), r.visit_check]));
   }
   function reportCsv(rep, night) {
     const header = ['night', 'group', 'value', 'count', 'dispatched', 'done', 'escalated',

@@ -567,3 +567,12 @@ body.login-page::after {
 .tag.edited { color: var(--slate); border-color: var(--slate); }
 .edit-form label { display: block; text-align: left; font-size: .85rem; color: var(--muted); margin: .5rem 0; }
 .edit-form label input, .edit-form label select { display: block; width: 100%; margin-top: .25rem; }
+
+/* night report: every request says whether it was finished within 5 minutes (worked out from the times) */
+.mrow .in5 { font-size: 12px; color: var(--muted); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); }
+.mrow .in5 b { font-weight: 700; color: var(--soft); }
+.mrow .in5.yes { border-color: var(--slate); } .mrow .in5.yes b { color: var(--slate); }
+.mrow .in5.no { border-color: color-mix(in srgb, var(--red) 55%, transparent); } .mrow .in5.no b { color: var(--red); }
+
+/* bar: change this iPad's side */
+.side-btn { background: transparent; color: var(--soft); border: 1px solid var(--border); font-family: Georgia, 'Times New Roman', serif; padding: 6px 12px; min-height: 40px; margin-left: 4px; }

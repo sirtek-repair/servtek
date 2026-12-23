@@ -10,6 +10,8 @@
   const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
   const compose = createComposer('sup', { onFlash: m => flash(m, 'info') });
   const sideLabel = id => config?.sides[id]?.label || id;
+  // Change Side: the side picker, this iPad's side marked
+  $('change-side').onclick = () => ServTek.openDashboardPicker(ServTek.me || ServTek.user(), false, true);
 
   const stepper = (key, n) => `<button type="button" class="minus" data-step="${ServTek.esc(key)}" data-d="-1" ${n ? '' : 'disabled'} aria-label="less">−</button>
     <span class="n">${n}</span><button type="button" class="plus" data-step="${ServTek.esc(key)}" data-d="1" aria-label="more">+</button>`;
@@ -26,7 +28,7 @@
   }
   function render() {
     if (!snap || !config) return;
-    $('side-header').textContent = (config.sides[snap.side]?.header || sideLabel(snap.side)).toLowerCase();
+    $('side-header').textContent = String(config.sides[snap.side]?.header || sideLabel(snap.side) || 'bar').toLowerCase();
     const cov = Object.keys(config.sides).filter(id => id !== snap.side && !snap.presence[id]);
     $('covering').classList.toggle('hidden', !cov.length);
     $('covering').textContent = cov.length ? `covering ${cov.map(sideLabel).join(' + ')} — no bartender logged in there` : '';
