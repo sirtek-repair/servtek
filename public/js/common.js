@@ -226,6 +226,44 @@
     };
   };
 
+  // Manager: edit an open request. Item and quantity always; section and seat for runner / host / run requests.
+  ServTek.openEditRequest = async function (r, onSaved) {
+    const esc = ServTek.esc, config = await ServTek.loadConfig().catch(() => null);
+    const where = ['host', 'runner', 'run'].includes(r.target_role);
+    const secs = (config && config.sections) || [];
+    const secOpts = (r.target_role === 'run' ? `<option value="">host stand</option>` : '')
+      + secs.map(s => `<option value="${esc(s.id)}" ${s.id === r.section ? 'selected' : ''}>${esc(s.label)}</option>`).join('')
+      + (r.section && !secs.some(s => s.id === r.section) ? `<option value="${esc(r.section)}" selected>${esc(r.section_label || r.section)}</option>` : '');
+    const el = document.createElement('div'); el.className = 'overlay'; el.id = 'edit-req';
+    el.innerHTML = `<form class="overlay-box edit-form" autocomplete="off">
+      <h2>Edit Request</h2>
+      <p class="note">${esc(ServTek.FLOW_LABEL[r.target_role] || '')}${r.created_by_name ? ` · from ${esc(r.created_by_name)}` : ''}. the change shows on every screen, marked edited.</p>
+      <label>item<input name="item" maxlength="200" required value="${esc(r.item_text)}"></label>
+      <label>how many<input name="qty" type="number" inputmode="numeric" min="1" max="99" required value="${r.quantity || 1}"></label>
+      ${where ? `<label>section<select name="sec">${secOpts}</select></label>
+      <label>seat or table<input name="seat" maxlength="20" value="${esc(r.seat || '')}" placeholder="optional"></label>` : ''}
+      <div class="error" data-err></div>
+      <button type="submit" class="btn-primary">Save Changes</button>
+      <button type="button" class="btn-plain" data-close>Cancel</button>
+    </form>`;
+    document.body.appendChild(el);
+    const f = el.querySelector('form'), err = el.querySelector('[data-err]');
+    el.querySelector('[data-close]').onclick = () => el.remove();
+    el.addEventListener('click', e => { if (e.target === el) el.remove(); });
+    f.onsubmit = async e => {
+      e.preventDefault(); err.textContent = '';
+      const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+      try {
+        const res = await ServTek.rpc('st_edit_request', { p_id: r.id, p_item_text: f.item.value, p_quantity: Number(f.qty.value) || 1,
+          p_section: where ? f.sec.value : null, p_seat: where ? f.seat.value : null });
+        ServTek.notifyChanged(); el.remove(); onSaved && onSaved(res.request);
+      } catch (x) {
+        btn.disabled = false;
+        err.textContent = x.network ? 'no connection — try again' : x.status === 409 ? 'this request was already finished or deleted' : x.message;
+      }
+    };
+    f.item.focus();
+  };
   // Change my PIN: current PIN, then the new one twice. Other devices with this login are logged out.
   ServTek.openChangePin = function (me) {
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'pin-picker';
@@ -509,7 +547,7 @@
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
   // "a coke · two diet cokes": each drink kept on one line, slate dot between (single items stay plain text)
   ServTek.orderHtml = t => { const p = ServTek.esc(t).split(' · '); return p.length < 2 ? p[0] : p.map(x => `<span class="part">${x}</span>`).join('<span class="dot"> · </span>'); };
-  ServTek.rowHtml = (r, { done = true, dispatch = false, dispatchLabel = 'dispatch', nudge = false, meta = '', connected = true, pending = false, flow = false, del = false } = {}) => {
+  ServTek.rowHtml = (r, { done = true, dispatch = false, dispatchLabel = 'dispatch', nudge = false, meta = '', connected = true, pending = false, flow = false, del = false, edit = false } = {}) => {
     const lateOk = !((r.target_role === 'host' || r.target_role === 'run') && r.dispatched_at);
     const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
     const dis = connected && !pending ? '' : 'disabled';
@@ -520,6 +558,7 @@
       r.target_role === 'host' && r.dispatched_at && `<span class="tag sent">dispatched</span>`,
       r.target_role === 'run' && r.dispatched_at && `<span class="tag sent">on the way${r.dispatched_by_name ? ` · ${ServTek.esc(r.dispatched_by_name)}` : ''}</span>`,
       r.nudged_at && `<span class="tag nudge">nudged${r.nudge_count > 1 ? ` ×${r.nudge_count}` : ''}${r.nudged_by_name ? ` by ${ServTek.esc(r.nudged_by_name)}` : ''}</span>`,
+      r.edited_at && `<span class="tag edited">edited${r.edited_by_name ? ` by ${ServTek.esc(r.edited_by_name)}` : ''}</span>`,
       meta, `<span class="tag late">late</span>`].filter(Boolean).join('');
     const fresh = r.nudged_at && ServTek.ageMs(r.nudged_at) < 120000;
     return `<li class="req ${late ? 'late' : ''} ${pending ? 'pending' : ''} ${r.covering ? 'covering' : ''} ${fresh ? 'nudged' : ''}" data-id="${r.id}" data-created="${ServTek.esc(r.created_at)}" data-lateok="${lateOk ? 1 : 0}">
@@ -529,6 +568,7 @@
         ${nudge ? `<button type="button" class="act-nudge" data-nudge="${r.id}" ${dis}>nudge</button>` : ''}
         ${dispatch && !r.dispatched_at ? `<button type="button" class="act-dispatch" data-dispatch="${r.id}" ${dis}>${ServTek.esc(dispatchLabel)}</button>` : ''}
         ${done ? `<button type="button" class="act-done" data-done="${r.id}" ${dis}>done</button>` : ''}
+        ${edit ? `<button type="button" class="act-edit" data-edit="${r.id}" ${dis}>edit</button>` : ''}
         ${del ? `<button type="button" class="act-delete" data-delete="${r.id}" ${dis} aria-label="delete">delete</button>` : ''}
       </div></li>`;
   };
@@ -541,9 +581,16 @@
   }, 1000);
 
   // DONE / DISPATCH buttons inside a container. onChange(id, result|null) after each attempt.
-  ServTek.bindActions = (container, { isConnected, onFlash, onChange }) => {
+  ServTek.bindActions = (container, { isConnected, onFlash, onChange, getRow }) => {
     const pending = new Set();
     container.addEventListener('click', async e => {
+      // managers: edit an open request (what, how many, where)
+      const ed = e.target.closest('[data-edit]');
+      if (ed) {
+        const r = getRow && getRow(Number(ed.dataset.edit));
+        if (r && isConnected()) ServTek.openEditRequest(r, req => onChange && onChange(r.id, 'edited', req));
+        return;
+      }
       // managers: delete takes a request off every screen (after a yes)
       const del = e.target.closest('[data-delete]');
       if (del) {

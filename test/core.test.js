@@ -323,6 +323,26 @@ test('nudge: manager only, recorded with who and how many times, shows on the re
   assert.equal((await env.mgr.call('st_nudge', { p_id: sup.id })).code, 'ST409', 'cannot nudge a finished request');
 });
 
+test('edit: manager only, open requests only, item / quantity / section / seat, marked edited everywhere', async () => {
+  const sup = (await supplies(barW, [['Ice', 2]])).body.requests[0];
+  assert.equal((await barW.call('st_edit_request', { p_id: sup.id, p_item_text: 'Lemons', p_quantity: 3 })).code, 'ST403');
+  const e1 = (await env.mgr.call('st_edit_request', { p_id: sup.id, p_item_text: ' Lemons ', p_quantity: 3, p_section: 'tables', p_seat: 'T1' })).body.request;
+  assert.equal(e1.item_text, 'Lemons'); assert.equal(e1.quantity, 3); assert.equal(e1.edited_by_name, 'Manager One');
+  assert.equal(e1.section, sup.section, 'bar supplies keep their (empty) section');
+  const row = (await queue(busser)).requests.find(r => r.id === sup.id);
+  assert.equal(row.item_text, 'Lemons'); assert.ok(row.edited_at, 'busser sees it marked edited');
+  assert.equal((await env.mgr.call('st_edit_request', { p_id: sup.id, p_item_text: '', p_quantity: 1 })).code, 'ST400');
+  assert.equal((await env.mgr.call('st_edit_request', { p_id: sup.id, p_item_text: 'x', p_quantity: 100 })).code, 'ST400');
+  const r = (await toHost(runner, 'tables', 'T9', 'left', 'Bread')).body.request;
+  const e2 = (await env.mgr.call('st_edit_request', { p_id: r.id, p_item_text: 'Bread', p_quantity: 1, p_section: 'tables', p_seat: 'T4' })).body.request;
+  assert.equal(e2.seat, 'T4');
+  assert.equal((await env.mgr.call('st_edit_request', { p_id: r.id, p_item_text: 'Bread', p_quantity: 1, p_section: '', p_seat: 'T4' })).code, 'ST400', 'host requests need a section');
+  const same = (await env.mgr.call('st_edit_request', { p_id: r.id, p_item_text: 'Bread', p_quantity: 1, p_section: 'tables', p_seat: 'T4' })).body.request;
+  assert.equal(same.edited_at, e2.edited_at, 'saving with no change does not re-mark it');
+  await busser.call('st_complete', { p_id: sup.id });
+  assert.equal((await env.mgr.call('st_edit_request', { p_id: sup.id, p_item_text: 'Limes', p_quantity: 1 })).code, 'ST409', 'finished requests cannot be edited');
+});
+
 test('every screen gets who is bartending each side', async () => {
   await restaff();
   const snap = await queue(busser);
@@ -480,6 +500,7 @@ test('restaurants: Milly’s and Ray’s never see or change each other’s staf
   for (const fn of ['st_complete', 'st_nudge', 'st_cancel']) {
     assert.equal((await ray.call(fn, { p_id: millyDrink.id })).code, 'ST404', `${fn} across restaurants`);
   }
+  assert.equal((await ray.call('st_edit_request', { p_id: millyDrink.id, p_item_text: 'x', p_quantity: 1 })).code, 'ST404', 'edit across restaurants');
   assert.equal((await ray.call('st_set_visit_check', { p_id: millyDrink.id, p_answer: 'yes' })).code, 'ST404');
   // same client key in both restaurants is two different requests, not a "duplicate"
   const k = 'shared-key-' + Date.now();

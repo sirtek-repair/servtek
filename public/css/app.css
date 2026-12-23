@@ -560,3 +560,10 @@ body.login-page::after {
 @keyframes st-fade-in { from { opacity: 0; } }
 @keyframes st-splash-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #st-splash svg, #st-splash::before { animation: none; } #st-splash { transition: none !important; } }
+
+/* manager edit: a quiet outlined button beside nudge / delete; 'edited' tag on every screen */
+.act-edit { background: transparent; color: var(--soft); border: 1px solid #3f3f46; text-transform: capitalize; font-family: Georgia, 'Times New Roman', serif; }
+.req.late .act-edit { color: #fff; border-color: rgba(255, 255, 255, .6); }
+.tag.edited { color: var(--slate); border-color: var(--slate); }
+.edit-form label { display: block; text-align: left; font-size: .85rem; color: var(--muted); margin: .5rem 0; }
+.edit-form label input, .edit-form label select { display: block; width: 100%; margin-top: .25rem; }

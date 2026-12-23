@@ -56,12 +56,12 @@
     const late = snap.requests.filter(isLate);
     $('late-badge').textContent = `${late.length} late`;
     $('late-badge').classList.toggle('hidden', !late.length);
-    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, nudge: true, dispatch: r.target_role === 'host', connected, del: true })).join('')}</ul>`
+    $('escalated').innerHTML = late.length ? `<ul class="reqs">${late.map(r => ServTek.rowHtml(r, { flow: true, nudge: true, dispatch: r.target_role === 'host', connected, del: true, edit: true })).join('')}</ul>`
       : '<p class="note">nothing late.</p>';
     $('open').innerHTML = FLOWS.map(([t, label]) => {
       const rows = snap.requests.filter(r => r.target_role === t);
       return `<h3 class="sub">${esc(label)} <span class="count">${rows.length || ''}</span></h3>` + (rows.length
-        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected, del: true })).join('')}</ul>` : '<p class="note">none open.</p>');
+        ? `<ul class="reqs">${rows.map(r => ServTek.rowHtml(r, { nudge: true, dispatch: t === 'host', connected, del: true, edit: true })).join('')}</ul>` : '<p class="note">none open.</p>');
     }).join('');
     // who is on each dashboard right now
     const od = snap.on_duty || {};
@@ -75,13 +75,14 @@
     const lateNow = snap.requests.filter(isLate).length;
     if (String(lateNow) !== $('late-badge').textContent.split(' ')[0] && (lateNow || !$('late-badge').classList.contains('hidden'))) renderLive();
   }, 1000);
-  ServTek.bindActions($('tab-live'), { isConnected: () => connected, onFlash: h => flash(h), onChange: (id, what, req) => {
+  ServTek.bindActions($('tab-live'), { isConnected: () => connected, onFlash: h => flash(h), getRow: id => snap && snap.requests.find(x => x.id === id), onChange: (id, what, req) => {
     const row = snap.requests.find(x => x.id === id);
     if (what === 'nudged' && req) {
       if (row) Object.assign(row, { nudged_at: req.nudged_at, nudge_count: req.nudge_count, nudged_by_name: req.nudged_by_name });
       const to = { busser: 'the busser', bartender: 'the bar', host: 'the host' }[req.target_role] || 'them';
       flash(`nudged ${to}: ${esc(ServTek.itemLabel(req))}`, 'ok', 2500);
-    } else if (what === 'dispatched' && req) { if (row) { row.dispatched_at = req.dispatched_at; row.status = req.status; } }
+    } else if (what === 'edited' && req) { if (row) Object.assign(row, req); flash(`saved: ${esc(ServTek.itemLabel(req))}`, 'ok', 2500); }
+    else if (what === 'dispatched' && req) { if (row) { row.dispatched_at = req.dispatched_at; row.status = req.status; } }
     else snap.requests = snap.requests.filter(r => r.id !== id);
     renderLive();
   } });

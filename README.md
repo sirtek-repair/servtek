@@ -8,7 +8,7 @@
 
 - **Host → runner:** when a server needs large side plates (the small ones are out by the bar), boxes, ketchup, salt, pepper, hot sauce, mayo, aioli or anything else, they tell the host. The host taps a quick hit, types or speaks it and taps **send to runner**. It shows at the top of every runner screen (**bring to host**); a runner taps **on my way** (the host sees who), brings it to the host stand and taps **DONE**. The host takes it to the table or hands it to the server.
 
-Every screen can mark what it sent or received as DONE. The manager sees every flow live, can check anything off or nudge it, and can send to the bartender, busser or host from the **send** tab without switching dashboards. Managers can still open any individual dashboard from Settings.
+Every screen can mark what it sent or received as DONE. The manager sees every flow live, can check anything off, nudge it, **edit** it (fix the item, how many, or the section and seat; every screen shows it marked edited) or delete it, and can send to the bartender, busser or host from the **send** tab without switching dashboards. Managers can still open any individual dashboard from Settings.
 
 **How it runs:** the screens are a web app on **GitHub Pages**; data, logins and live updates are in **Supabase**. Staff open their restaurant's link in Safari and use **Share → Add to Home Screen**.
 
@@ -93,7 +93,7 @@ public/                 the web app (published to GitHub Pages)
   runner.html           section + table/seat + request → host, or log it (I’ll handle it)
   bar.html              bartender iPad: drink queue (one per side) + supplies to the busser
   host.html             runner requests (DISPATCH, DONE) + ask a runner to bring something
-  manager.html          live (all flows, nudge), send, admin (report + CSV, requests, staff, floor, wi-fi, restaurants), settings
+  manager.html          live (all flows, nudge, edit, delete), send, admin (report + CSV, requests, staff, floor, wi-fi, restaurants), settings
   entry.html            old address; forwards to the right screen
   config/               editable config files
   js/                   screen code; compose.js = type-or-speak box; reports.js = report math; match.js = drink matching; speech.js = MIC

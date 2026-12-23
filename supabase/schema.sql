@@ -159,6 +159,9 @@ create index if not exists st_requests_created on st_requests (created_at);
 --   target_role 'run'       : host → runner: bring something to the host stand (condiments, side plates, boxes, …)
 alter table st_requests add column if not exists target_role text not null default 'bartender';
 alter table st_requests add column if not exists quantity integer not null default 1;
+-- a manager's edit of an open request (what, how many, where); shown as 'edited' on every screen
+alter table st_requests add column if not exists edited_at timestamptz;
+alter table st_requests add column if not exists edited_by bigint references st_staff(id);
 alter table st_requests alter column section drop not null;
 alter table st_requests alter column side drop not null; -- supplies the manager sends to the busser are for the bar as a whole
 alter table st_requests drop constraint if exists st_requests_item_type_check;
@@ -307,7 +310,8 @@ language sql stable security definer set search_path = public as $$
   select to_jsonb(r) - 'client_key' || jsonb_build_object(
     'created_by_name', (select display_name from st_staff where id = r.created_by),
     'nudged_by_name', (select display_name from st_staff where id = r.nudged_by),
-    'dispatched_by_name', (select display_name from st_staff where id = r.dispatched_by));
+    'dispatched_by_name', (select display_name from st_staff where id = r.dispatched_by),
+    'edited_by_name', (select display_name from st_staff where id = r.edited_by));
 $$;
 
 -- Escalate open requests past the overdue threshold with no DISPATCH or DONE.
@@ -675,6 +679,31 @@ begin
     if r.dispatched_at is not null then perform st_err('ST409', 'Already dispatched'); end if;
   end if;
   update st_requests set status = 'cancelled', cancelled_at = now(), cancelled_by = a.staff_id where id = p_id returning * into r;
+  return jsonb_build_object('request', st_request_json(r));
+end $$;
+
+-- EDIT (manager): fix an open request's item, quantity, and (runner/host/run requests) section and seat.
+create or replace function st_edit_request(p_token text, p_id bigint, p_item_text text, p_quantity int,
+  p_section text default null, p_seat text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; r st_requests; txt text := left(trim(coalesce(p_item_text, '')), 200);
+  sec text := nullif(trim(coalesce(p_section, '')), ''); seat_ text := nullif(trim(coalesce(p_seat, '')), '');
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  r := st_active_request(p_id, a.rid);
+  if txt = '' then perform st_err('ST400', 'Item text is empty'); end if;
+  if coalesce(p_quantity, 1) not between 1 and 99 then perform st_err('ST400', 'Quantity must be 1–99'); end if;
+  if r.target_role in ('host','runner','run') then
+    if r.target_role <> 'run' and sec is null then perform st_err('ST400', 'Pick a section'); end if;
+    if length(sec) > 40 or length(seat_) > 20 then perform st_err('ST400', 'Section or seat name is too long'); end if;
+  else
+    sec := r.section; seat_ := r.seat;
+  end if;
+  if txt is distinct from r.item_text or coalesce(p_quantity, 1) is distinct from r.quantity
+     or sec is distinct from r.section or seat_ is distinct from r.seat then
+    update st_requests set item_text = txt, quantity = coalesce(p_quantity, 1), section = sec, seat = seat_,
+      edited_at = now(), edited_by = a.staff_id where id = p_id returning * into r;
+  end if;
   return jsonb_build_object('request', st_request_json(r));
 end $$;
 
@@ -1768,7 +1797,7 @@ do $$ begin
     execute 'grant execute on function st_login(text,text,text), st_switch(text,text,text), st_logout(text), st_me(text), st_queue(text),
       st_create_request(text,text,text,text,text,text,text,int,text,text),
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
-      st_cancel(text,bigint), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
+      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
