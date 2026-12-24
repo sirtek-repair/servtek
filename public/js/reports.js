@@ -406,7 +406,7 @@ ${hasDetail ? csv : '(no requests in this period)'}
     if (sides.length === 2 && Math.abs(sides[0].avg_sec - sides[1].avg_sec) > 60) { const [f, sl] = sides.slice().sort((a, b) => a.avg_sec - b.avg_sec); const nm = g => { const t = String(g).toLowerCase(); return t[0].toUpperCase() + t.slice(1); }; team.push(`${nm(sl.group)} is slower than ${nm(f.group).toLowerCase()}: ${ms(sl.avg_sec)} vs ${ms(f.avg_sec)}. Check its setup and staffing.`); }
     if (data.totals.n >= minJobs && data.totals.nudged / data.totals.n >= 0.08) team.push(`${data.totals.nudged} requests needed a nudge (${Math.round((data.totals.nudged / data.totals.n) * 100)}%). Remind everyone to tap On My Way or Done right away.`);
     if (!team.length && data.totals.n >= minJobs) team.push(`The floor is on track: ${data.totals.on_time_pct}% on time, average ${ms(data.totals.avg_sec)}. Keep doing what you're doing.`);
-    return { people, team };
+    return { people, team, summary: { n: data.totals.n, on_time_pct: data.totals.on_time_pct, avg_sec: data.totals.avg_sec } };
   }
 
   // Plain-text versions of the recommendations to paste into a text, email or pre-shift notes.
@@ -424,6 +424,37 @@ ${hasDetail ? csv : '(no requests in this period)'}
     return lines.join('\n') + '\n';
   }
 
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, JOBS };
+  // A prompt to paste into Claude that turns the team recommendations into a message for the staff group chat.
+  function teamPrompt(rec, { label = 'the last 7 nights', restaurant = null } = {}) {
+    const sm = rec.summary || {};
+    const stars = rec.people.filter(p => p.level === 'great').map(p => `${p.name}: ${p.wins.slice(0, 2).join(' ')}`);
+    const improving = rec.people.filter(p => p.wins.some(w => w.startsWith('Improving'))).map(p => `${p.name}: ${p.wins.find(w => w.startsWith('Improving'))}`);
+    const cap = t => t[0].toUpperCase() + t.slice(1);
+    return `You're helping me, the manager${restaurant ? ` of ${restaurant}` : ''}, write a message for our staff group chat about how the floor did over ${label}. The numbers come from ServTek, the app the team uses to send each other requests (drinks to the bar, bar supplies, host and runner requests); every request is timed and the goal is done within 5:00.
+
+Write the message:
+- Friendly, upbeat and short: under 150 words, easy to read on a phone, a few bullets at most. A couple of emojis are fine.
+- Open with how the week went in one or two lines, using the real numbers below.
+- Give shout-outs by name ONLY to the people listed under "Doing great" or "Improving". Never name, hint at or single out anyone who is struggling; coaching happens privately.
+- Turn the team focus points into 2–3 clear, positive things for everyone to do on the next shifts (e.g. "let's be stocked before the 7–9 rush").
+- End on a thank-you.
+- Use only the facts below; don't invent numbers.
+Then give me a second, shorter version (under 60 words) I could send instead.
+
+HOW THE TEAM DID (${label})
+- Requests: ${sm.n ?? '—'}; done within 5:00: ${sm.on_time_pct ?? '—'}%; average time to done: ${ms(sm.avg_sec)}
+
+TEAM FOCUS POINTS
+${rec.team.length ? rec.team.map(t => `- ${cap(t)}`).join('\n') : '- Nothing to flag; the floor was on track.'}
+
+DOING GREAT (OK to name)
+${stars.length ? stars.map(x => `- ${x}`).join('\n') : '- (nobody stood out enough to name this time; skip individual shout-outs)'}
+
+IMPROVING (OK to name)
+${improving.length ? improving.map(x => `- ${x}`).join('\n') : '- (none)'}
+`;
+  }
+
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, teamPrompt, JOBS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

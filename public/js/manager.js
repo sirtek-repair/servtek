@@ -275,8 +275,8 @@
   $('report').addEventListener('click', e => {
     const t = e.target.closest('[data-rec-team]');
     if (t && lastRecs) {
-      ServTek.copyText(ServTekReports.recommendationsText(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name, people: false }), true)
-        .then(() => flash('team message copied — paste it wherever you need it.', 'ok', 2500), () => {});
+      ServTek.copyText(ServTekReports.teamPrompt(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name }), true)
+        .then(() => flash('copied — paste it into Claude to get your group chat message.', 'ok', 3000), () => {});
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
