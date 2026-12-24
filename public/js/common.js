@@ -598,19 +598,18 @@
     },
     // A small bar at the top inviting staff to turn alerts on (or, on iPhone in Safari, to add to the home screen).
     async offer() {
-      if (localStorage.getItem(PUSH_DISMISS) || document.getElementById('push-offer')) return;
+      localStorage.removeItem(PUSH_DISMISS); // there's no "not now" any more: the banner stays until alerts are on
+      if (document.getElementById('push-offer')) return;
       const st = await ServTek.push.state();
       if (st !== 'off' && st !== 'homescreen') return;
       const el = document.createElement('div'); el.id = 'push-offer'; el.className = 'push-offer';
       el.innerHTML = st === 'homescreen'
-        ? `<span>Be there the moment a teammate needs you: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ServTek from there to turn on alerts.</span>
-           <button type="button" class="btn-plain" data-no>not now</button>`
+        ? `<span>Be there the moment a teammate needs you: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ServTek from there to turn on alerts.</span>`
         : `<span>Be there the moment a teammate needs you. Turn on alerts for this device.</span>
-           <button type="button" class="btn-small slate" data-on>Turn On Alerts</button><button type="button" class="btn-plain" data-no>not now</button>`;
+           <button type="button" class="btn-small gold" data-on>Turn On Alerts</button>`;
       document.body.prepend(el);
       el.onclick = async e => {
-        if (e.target.closest('[data-no]')) { localStorage.setItem(PUSH_DISMISS, '1'); el.remove(); }
-        else if (e.target.closest('[data-on]')) {
+        if (e.target.closest('[data-on]')) {
           try { await ServTek.push.enable(); el.remove(); flashMsg('ok', 'alerts are on for this device. thanks for having your team’s back!', null, 3500); }
           catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
         }
@@ -622,7 +621,7 @@
         const st = await ServTek.push.state();
         box.innerHTML = `<div class="k-label">device alerts</div>` + ({
           on: `<p class="note">on for this device. you’ll know the moment a teammate needs you.</p><div class="small-row"><button type="button" class="btn-small" data-p="test">send a test</button><button type="button" class="btn-small" data-p="off">turn off</button></div>`,
-          off: `<p class="note">get an alert the moment a teammate needs you, even with ServTek closed.</p><div class="small-row"><button type="button" class="btn-small slate" data-p="on">Turn On Alerts</button></div>`,
+          off: `<p class="note">get an alert the moment a teammate needs you, even with ServTek closed.</p><div class="small-row"><button type="button" class="btn-small gold" data-p="on">Turn On Alerts</button></div>`,
           blocked: `<p class="note">blocked. allow them in this device’s settings: Notifications → ServTek.</p>`,
           homescreen: `<p class="note">on iPhone or iPad: tap Share, then Add to Home Screen, and open ServTek from there to turn alerts on.</p>`,
           unsupported: `<p class="note">this browser can’t get alerts.</p>`,
