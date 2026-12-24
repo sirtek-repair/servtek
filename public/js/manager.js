@@ -268,15 +268,15 @@
     box.innerHTML = `<h2 class="sec">team recommendations · last 7 nights</h2>
       <p class="note">worked out from every timed job: who needs coaching and why, what to try, a goal, and a kind note you can copy and text them or bring up at pre-shift. based on numbers only, so use your judgment too (a tough section or a new hire can explain a slow week).</p>
       <div class="rec rec-team"><div class="rec-head"><b>the whole team</b></div><ul>${rec.team.length ? li(rec.team) : '<li>nothing to flag.</li>'}</ul>
-        <div class="rec-actions"><button type="button" class="btn-small slate" data-rec-team="team">Copy team message</button></div></div>
+        <div class="rec-actions"><button type="button" class="btn-small slate" data-rec-team="team">Copy</button></div></div>
       <div class="recs-grid">${main.map(person).join('') || '<p class="note">nobody needs coaching right now.</p>'}</div>
       ${rest.length ? `<details class="recs-more"><summary>${rest.length} more on track or too few to judge</summary><div class="recs-grid">${rest.map(person).join('')}</div></details>` : ''}`;
   }
   $('report').addEventListener('click', e => {
     const t = e.target.closest('[data-rec-team]');
     if (t && lastRecs) {
-      ServTek.copyText(ServTekReports.teamPrompt(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name }), true)
-        .then(() => flash('copied — paste it into Claude to get your group chat message.', 'ok', 3000), () => {});
+      ServTek.copyText(lastRecs.team.map(x => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n'), true) // exactly the whole-team text shown, nothing added
+        .then(() => flash('copied.', 'ok', 2000), () => {});
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
