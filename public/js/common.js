@@ -626,8 +626,13 @@
   (function () {
     if (!BUILD) return;
     let newer = false;
-    const safe = () => document.visibilityState === 'visible' && !document.querySelector('.overlay')
-      && ![...document.querySelectorAll('textarea, input:not([type=hidden])')].some(el => el.value && el.value.trim())
+    // "someone is typing" = a box they typed in within the last 5 minutes that still has something in it (boxes the
+    // screen filled in itself, like a manager's name or the wi-fi network, don't count, so those screens update too)
+    const typed = new Map();
+    document.addEventListener('input', e => { if (e.target.matches?.('textarea, input')) typed.set(e.target, Date.now()); }, true);
+    const busy = () => [...typed].some(([el, t]) => el.isConnected && Date.now() - t < 300000 && el.value && el.value.trim())
+      || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
+    const safe = () => document.visibilityState === 'visible' && !document.querySelector('.overlay') && !busy()
       && !document.querySelector('.mic.listening');
     const check = async () => {
       if (!newer) {
