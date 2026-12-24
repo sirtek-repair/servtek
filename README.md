@@ -128,3 +128,7 @@ Each restaurant's manager saves its guest network in **admin → wi-fi** (only m
 - **Team** lists everyone at the restaurant with the phone and email they added: tap Call, Text, Email or Copy.
 - Settings → **my profile**: change your name, and add a phone number and email (both optional). Change My PIN is in Settings too.
 - The bottom of every page shows the version (e.g. `ServTek v1.90`); tap it to see previous versions and what changed in each.
+
+## Request buttons (managers)
+
+Admin → floor → **request buttons**: the quick-request buttons on the host screen ("need from a runner") and the runner screen. Add, rename, reorder (↑) or remove them, then save floor; screens pick them up on their next load. Only the manager dashboard shows this.

@@ -642,6 +642,33 @@
     return items.filter(i => { const k = i.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   };
   ServTek.supplyString = i => (i.group ? `${i.group}: ${i.name}` : i.name);
+  // Quick-request buttons on the host and runner screens. Managers change them in admin → floor; these are the defaults.
+  ServTek.DEFAULT_BUTTONS = {
+    host: ['Large side plates', 'Boxes', 'Salt', 'Pepper', 'Ketchup', 'Hot sauce', 'Mayo', 'Aioli'],
+    runner: ['Drinks', 'Food', 'Check', 'General question', 'Napkins', 'Utensils'],
+  };
+  // The request type kept for reports, from the button's words (anything else is "other").
+  ServTek.buttonType = function (label, screen) {
+    const t = String(label).toLowerCase();
+    if (screen === 'host') {
+      if (/plate/.test(t)) return 'plates';
+      if (/\bbox/.test(t)) return 'boxes';
+      if (/salt|pepper|ketchup|sauce|mayo|aioli|mustard|ranch|dressing|vinegar|sriracha|syrup|butter|lemon|honey|sugar|cream|condiment/.test(t)) return 'condiment';
+    }
+    if (/drink/.test(t)) return 'drink';
+    if (/food|dish|entree|appetizer/.test(t)) return 'food';
+    if (/check|bill/.test(t)) return 'check';
+    if (/napkin/.test(t)) return 'napkins';
+    if (/utensil|silverware|fork|knife|knives|spoon|cutlery/.test(t)) return 'utensils';
+    return 'other';
+  };
+  ServTek.renderButtons = function (box, labels, screen) {
+    if (!box || !labels) return;
+    // "Large side plates" shows as "side plates" with a small "large" under it
+    const face = l => { const m = String(l).match(/^(large|small|extra|big)\s+(.+)$/i); return m ? `${ServTek.esc(m[2])}<small>${ServTek.esc(m[1].toLowerCase())}</small>` : ServTek.esc(l); };
+    const html = labels.map(l => `<button class="tap" type="button" data-type="${ServTek.buttonType(l, screen)}" data-fill="${ServTek.esc(l)}">${face(l)}</button>`).join('');
+    if (box.dataset.labels !== JSON.stringify(labels)) { box.innerHTML = html; box.dataset.labels = JSON.stringify(labels); }
+  };
   ServTek.normalizeFloor = function (c, d) {
     if (!c.sides || !Array.isArray(c.sections) || !Object.keys(c.sides).length) throw new Error('the floor has no bar sides or sections yet');
     return {
@@ -652,6 +679,8 @@
       supplies: ServTek.parseSupplies(c.supplies).map(i => i.name),
       supplyGroups: Object.fromEntries(ServTek.parseSupplies(c.supplies).filter(i => i.group).map(i => [i.name, i.group])),
       drinks: (d.drinks || []).map(x => ({ name: x.name, quick: !!x.quick, aliases: x.aliases || [] })),
+      hostButtons: Array.isArray(c.host_buttons) && c.host_buttons.length ? c.host_buttons : ServTek.DEFAULT_BUTTONS.host,
+      runnerButtons: Array.isArray(c.runner_buttons) && c.runner_buttons.length ? c.runner_buttons : ServTek.DEFAULT_BUTTONS.runner,
       timezone: c.timezone || 'America/New_York',
       hour_blocks: c.hour_blocks || [],
       night_rollover_hour: c.night_rollover_hour ?? 5,

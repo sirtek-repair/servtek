@@ -556,6 +556,14 @@ test('restaurants: Milly’s and Ray’s never see or change each other’s staf
   await bad({ sections: [{ id: 'a', label: 'A', side: 'bar' }, { id: 'a', label: 'B', side: 'bar' }] }, 'duplicate section id');
   await bad({ timezone: 'Mars/Base' }, 'bad time zone');
   await bad({ night_rollover_hour: 20 }, 'night start out of range');
+  // host / runner request buttons: saved, kept by a save that leaves them out, checked
+  const withBtns = (await ray.call('st_floor_save', { p_floor: { ...rf, host_buttons: ['Ranch', 'Boxes'], runner_buttons: ['Water refill', 'Check'] } })).body;
+  assert.deepEqual(withBtns.host_buttons, ['Ranch', 'Boxes']); assert.deepEqual(withBtns.runner_buttons, ['Water refill', 'Check']);
+  const { host_buttons, runner_buttons, ...noBtns } = withBtns;
+  const kept = (await ray.call('st_floor_save', { p_floor: noBtns })).body;
+  assert.deepEqual(kept.host_buttons, ['Ranch', 'Boxes'], 'a save without buttons keeps them');
+  await bad({ host_buttons: [''] }, 'empty button');
+  await bad({ runner_buttons: Array(25).fill('x') }, 'too many buttons');
 
   // wi-fi is per restaurant
   await ray.call('st_wifi_save', { p_ssid: 'RaysGuest', p_password: 'rays-pw', p_security: 'WPA' });

@@ -247,7 +247,7 @@
     ServTek.mountProfile($('mgr-profile'), me, u => { $('me-name').textContent = u.display_name; });
     $('set-pin').onclick = () => ServTek.openChangePin(me);
     if (me.demo) $('set-pin').remove();
-    floorEditor = ServTekFloorEditor($('floor-edit'), { readOnly: !!me.demo,
+    floorEditor = ServTekFloorEditor($('floor-edit'), { readOnly: !!me.demo, requestButtons: true,
       load: () => ServTek.rpc('st_floor'), save: floor => ServTek.rpc('st_floor_save', { p_floor: floor }),
       onSaved: async () => { config = await ServTek.loadConfig(); renderLive(); } });
     // guest wi-fi (managers set it; everyone can show it from the wi-fi button)

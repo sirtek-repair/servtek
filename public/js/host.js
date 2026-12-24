@@ -111,6 +111,7 @@
     const me = await ServTek.requirePage('host');
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
+    ServTek.renderButtons(document.querySelector('.host-ask .presets'), config.hostButtons, 'host'); markPreset();
     ServTek.watchConfig(c => { config = c; render(); });
     ServTek.connectLive({
       getConfig: () => config,

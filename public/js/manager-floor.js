@@ -80,6 +80,16 @@
         </div>`).join('')}
         <button type="button" class="btn-small" id="add-group" ${dis}>+ add category</button>
 
+        ${opts.requestButtons ? `<h2 class="sec">request buttons</h2>
+        <p class="note">the quick-request buttons on the host and runner screens, in order. tapping one fills in the request.</p>
+        ${['host', 'runner'].map(k => `<div class="sup-block" data-btns="${k}">
+          <div class="sup-head"><b>${k === 'host' ? 'host: need from a runner' : 'runner: requests'}</b></div>
+          ${F.buttons[k].map((l, i) => `<div class="sup-row"><input data-btn="${k}" data-bi="${i}" value="${esc(l)}" placeholder="button, e.g. ${k === 'host' ? 'ranch' : 'water refill'}" maxlength="40" ${dis}>
+            ${i ? `<button type="button" class="btn-small" data-btn-up="${k}:${i}" ${dis} aria-label="move up">↑</button>` : ''}
+            <button type="button" class="btn-small" data-btn-del="${k}:${i}" ${dis} aria-label="remove">✕</button></div>`).join('')}
+          <button type="button" class="btn-small" data-btn-add="${k}" ${dis}>+ add button</button>
+        </div>`).join('')}` : ''}
+
         <h2 class="sec">time</h2>
         <div class="floor-row">
           <label class="note">time zone <select id="floor-tz" ${dis}>${[...new Set([F.timezone, ...ZONES])].map(z => `<option ${z === F.timezone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
@@ -107,6 +117,7 @@
       });
       el.querySelectorAll('[data-group-name]').forEach(i => { F.groups[+i.dataset.groupName] = i.value; });
       el.querySelectorAll('[data-item]').forEach(i => { F.items[+i.dataset.item].name = i.value; });
+      el.querySelectorAll('[data-btn]').forEach(i => { F.buttons[i.dataset.btn][+i.dataset.bi] = i.value; });
       F.timezone = q('#floor-tz').value;
       F.night_rollover_hour = +q('#floor-roll').value;
     }
@@ -125,10 +136,12 @@
       { const names = suppliesOut().map(x => x.replace(/^[^:]*:\s*/, '').toLowerCase());
         const dup = names.find((n, i) => names.indexOf(n) !== i);
         if (dup) { q('#floor-error').textContent = `“${dup}” is listed twice. each supply needs its own name.`; return; }
+        if (opts.requestButtons && ['host', 'runner'].some(k => !F.buttons[k].some(x => x.trim()))) { q('#floor-error').textContent = 'keep at least one request button for the host and the runner.'; return; }
         if (F.groups.some((g, gi) => !g.trim() && F.items.some(i => i.gi === gi && i.name.trim()))) { q('#floor-error').textContent = 'give each category a name.'; return; } }
       const floor = {
         sides: Object.fromEntries(Object.entries(F.sides).map(([id, s]) => [id, { label: s.label.trim().toUpperCase(), header: s.label.trim() }])),
         sections: F.sections.map(s => ({ id: s.id, label: s.label.trim().toUpperCase(), side: s.side, seats: s.seats, seat_list: s.seat_list })),
+        ...(opts.requestButtons ? { host_buttons: F.buttons.host.map(x => x.trim()).filter(Boolean), runner_buttons: F.buttons.runner.map(x => x.trim()).filter(Boolean) } : {}),
         supplies: suppliesOut(), timezone: F.timezone, night_rollover_hour: F.night_rollover_hour, hour_blocks: F.hour_blocks,
       };
       try {
@@ -148,6 +161,8 @@
         parsed.forEach(i => { if (i.group && !groups.includes(i.group)) groups.push(i.group); });
         return { groups, items: parsed.map(i => ({ name: i.name, gi: i.group ? groups.indexOf(i.group) : null })) };
       })(),
+      buttons: { host: [...(c.host_buttons && c.host_buttons.length ? c.host_buttons : ServTek.DEFAULT_BUTTONS.host)],
+        runner: [...(c.runner_buttons && c.runner_buttons.length ? c.runner_buttons : ServTek.DEFAULT_BUTTONS.runner)] },
       timezone: c.timezone || 'America/New_York',
       night_rollover_hour: c.night_rollover_hour ?? 5,
       hour_blocks: c.hour_blocks || [],
@@ -165,6 +180,9 @@
       } else if (t.id === 'add-sec') {
         F.sections.push({ id: slug(`section ${F.sections.length + 1}`, F.sections.map(s => s.id)), label: '', side: Object.keys(F.sides)[0], seats: '', seat_list: [] });
       } else if (t.dataset.delSec) F.sections.splice(+t.dataset.delSec, 1);
+      else if (t.dataset.btnAdd) F.buttons[t.dataset.btnAdd].push('');
+      else if (t.dataset.btnDel) { const [k, i] = t.dataset.btnDel.split(':'); F.buttons[k].splice(+i, 1); }
+      else if (t.dataset.btnUp) { const [k, i] = t.dataset.btnUp.split(':'), L = F.buttons[k]; [L[+i - 1], L[+i]] = [L[+i], L[+i - 1]]; }
       else if (t.dataset.addItem !== undefined) F.items.push({ name: '', gi: t.dataset.addItem === '' ? null : +t.dataset.addItem });
       else if (t.dataset.delItem) F.items.splice(+t.dataset.delItem, 1);
       else if (t.id === 'add-group') F.groups.push('');

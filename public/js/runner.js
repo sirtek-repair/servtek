@@ -128,6 +128,7 @@
     me = await ServTek.requirePage('runner');
     $('who').textContent = me.display_name;
     config = await ServTek.loadConfig();
+    ServTek.renderButtons(document.querySelector('#step2 .presets'), config.runnerButtons, 'runner');
     render();
     ServTek.watchConfig(c => { config = c; if (section && !sec()) { section = null; seat = null; } render(); });
     ServTek.connectLive({

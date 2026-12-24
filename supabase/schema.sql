@@ -1117,7 +1117,7 @@ end $$;
 
 create or replace function st_floor_save_core(p_rid bigint, p_floor jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare sd record; sec jsonb; ids text[] := '{}'; x jsonb; tz text; nr int; f jsonb;
+declare sd record; sec jsonb; ids text[] := '{}'; x jsonb; tz text; nr int; f jsonb; bl record;
 begin
   if jsonb_typeof(p_floor) <> 'object' then perform st_err('ST400', 'Floor must be an object'); end if;
   -- bar sides
@@ -1177,9 +1177,19 @@ begin
       perform st_err('ST400', 'Hour blocks need a name, a start and an end (HH:MM)');
     end if;
   end loop;
+  -- quick-request buttons on the host and runner screens (managers edit them in admin → floor); absent = keep what's saved
+  for bl in select * from jsonb_each(jsonb_build_object('host', coalesce(p_floor->'host_buttons', '[]'), 'runner', coalesce(p_floor->'runner_buttons', '[]'))) loop
+    if jsonb_typeof(bl.value) <> 'array' or jsonb_array_length(bl.value) > 24 then perform st_err('ST400', 'At most 24 request buttons per screen'); end if;
+    if exists (select 1 from jsonb_array_elements(bl.value) b where jsonb_typeof(b) <> 'string' or trim(b #>> '{}') = '' or length(b #>> '{}') > 40) then
+      perform st_err('ST400', 'Request buttons are up to 40 characters');
+    end if;
+  end loop;
   f := jsonb_build_object('sides', p_floor->'sides', 'sections', p_floor->'sections',
     'supplies', coalesce(p_floor->'supplies', '[]'), 'timezone', tz, 'night_rollover_hour', nr,
     'hour_blocks', coalesce(p_floor->'hour_blocks', '[]'));
+  f := f || jsonb_strip_nulls(jsonb_build_object(
+    'host_buttons', coalesce(p_floor->'host_buttons', (select floor->'host_buttons' from st_restaurants where id = p_rid)),
+    'runner_buttons', coalesce(p_floor->'runner_buttons', (select floor->'runner_buttons' from st_restaurants where id = p_rid))));
   update st_restaurants set floor = f where id = p_rid;
 exception when invalid_text_representation then
   perform st_err('ST400', 'The night start must be a number');
