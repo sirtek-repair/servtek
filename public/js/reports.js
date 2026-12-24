@@ -143,46 +143,89 @@
     })).filter(p => p.jobs.length || p.dispatching || p.picking_up || p.requests_sent).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  // A package to paste or share into an AI assistant: instructions + the numbers (no guest information exists in ServTek).
+  // A package to paste or share into Claude (or any AI assistant): a detailed coaching prompt + the numbers.
+  // ServTek stores no guest information; the data has staff names and request details only.
   function aiPackage(nrowsAll, c, { label, nights, overdueMin = 3 }) {
-    const rows = nrowsAll.filter(r => r.status !== 'cancelled'), overdueSec = overdueMin * 60;
-    const groupStats = (keyFn, order) => groupBy(rows, keyFn, order).map(g => ({ group: keyFn(g[0]), ...jobStats(g, overdueSec) }));
+    const rows = nrowsAll.filter(r => r.status !== 'cancelled'), overdueSec = overdueMin * 60, TARGET = 300;
+    const jobOf = r => JOBS[r.target_role || 'bartender'] || r.target_role;
+    const groupStats = (list, keyFn, order) => groupBy(list, keyFn, order).map(g => ({ group: keyFn(g[0]), ...jobStats(g, overdueSec) }));
+    const excessMin = list => Math.round(list.reduce((t, r) => t + Math.max(0, (r.bartender_completion_sec ?? 0) - TARGET), 0) / 6) / 10;
+    const lt = iso => localTime(iso, c).slice(11, 16);
+    // per person: every job they finished, with a nightly trend, hour blocks, slowest requests and minutes lost
+    const finished = rows.filter(r => r.completed_at && r.completed_by != null);
+    const people = coaching(rows, c, overdueMin).map(p => {
+      const mine = finished.filter(r => (r.completed_by_name || 'unknown') === p.name);
+      return {
+        ...p,
+        minutes_over_target: excessMin(mine),
+        by_night: groupStats(mine, r => r.night, nights).map(({ group, n, avg_sec, on_time_pct, late, nudged }) => ({ night: group, n, avg_sec, on_time_pct, late, nudged })),
+        by_hour_block: groupStats(mine, r => r.hour_block, blockLabels(mine, c)).map(({ group, n, avg_sec, on_time_pct, late }) => ({ hour_block: group, n, avg_sec, on_time_pct, late })),
+        slowest: mine.slice().sort((a, b) => (b.bartender_completion_sec ?? 0) - (a.bartender_completion_sec ?? 0)).slice(0, 5)
+          .map(r => ({ night: r.night, time: lt(r.created_at), job: jobOf(r), item: r.item_text, quantity: r.quantity || 1, seconds: Math.round(r.bartender_completion_sec ?? 0),
+            where: r.section_label || r.side_label || null, nudged: (r.nudge_count || 0) > 0, sent_by: r.created_by_name })),
+      };
+    });
+    // items: how often and how fast (slow items point at prep, stock or recipe problems)
     const items = new Map();
-    for (const r of rows) { const k = String(r.item_text || '').trim().toLowerCase(); if (!k) continue; const v = items.get(k) || { item: r.item_text, requests: 0, quantity: 0 }; v.requests += 1; v.quantity += r.quantity || 1; items.set(k, v); }
+    for (const r of rows) { const k = `${r.target_role}|${String(r.item_text || '').trim().toLowerCase()}`; if (!items.has(k)) items.set(k, []); items.get(k).push(r); }
+    const itemStats = [...items.values()].map(g => ({ item: g[0].item_text, job: jobOf(g[0]), requests: g.length, quantity: g.reduce((t, r) => t + (r.quantity || 1), 0), ...jobStats(g, overdueSec), minutes_over_target: excessMin(g) }));
     const visits = rows.filter(r => r.target_role !== 'busser');
+    const senders = groupBy(nrowsAll, r => r.created_by, null).map(g => ({ name: g[0].created_by_name, sent: g.length, undone: g.filter(r => r.status === 'cancelled').length }));
     const data = {
       restaurant: c.restaurant?.name || null, period: label, nights, timezone: c.timezone, generated_at: new Date().toISOString(),
+      targets: { done_within_sec: TARGET, goes_red_after_sec: overdueSec },
       definitions: {
-        time_to_done: 'seconds from the request being sent to someone tapping Done',
-        on_time_pct: 'share of finished requests done within 5 minutes', late: `requests that went red: not done within ${overdueMin} minutes (host requests: not dispatched within ${overdueMin} minutes)`,
-        nudged: 'requests a manager or sender had to nudge', dispatching: 'host: seconds from a runner request to the host dispatching it',
-        picking_up: 'runner: seconds from a host errand to the runner tapping on my way',
-        jobs: JOBS,
+        seconds: 'all times are seconds; avg_sec = average, p90_sec = 90% of requests were faster than this',
+        time_to_done: 'from the request being sent to someone tapping Done (the person who tapped Done owns the job)',
+        on_time_pct: `share of finished requests done within ${TARGET / 60} minutes`,
+        late: `went red: not done within ${overdueMin} minutes (host requests: not dispatched within ${overdueMin} minutes)`,
+        nudged: 'someone had to nudge the request', minutes_over_target: `total minutes beyond the ${TARGET / 60}-minute target (lost time)`,
+        dispatching: 'host: seconds from a runner request to the host dispatching it', picking_up: 'runner: seconds from a host errand to the runner tapping on my way',
+        undone: 'requests the sender took back (often a mistake or duplicate)', jobs: JOBS,
       },
-      totals: { requests: rows.length, undone_cancelled: nrowsAll.length - rows.length, ...jobStats(rows, overdueSec) },
-      by_night: groupStats(r => r.night, nights),
-      by_job: groupStats(r => JOBS[r.target_role || 'bartender'] || r.target_role, Object.values(JOBS)),
-      by_hour_block: groupStats(r => r.hour_block, blockLabels(rows, c)),
-      by_section: groupStats(r => r.section_label || 'no section'),
-      by_bar_side: groupStats(r => r.side_label),
-      people: coaching(rows, c, overdueMin),
-      most_requested: [...items.values()].sort((a, b) => b.requests - a.requests).slice(0, 20),
+      totals: { requests: rows.length, undone: nrowsAll.length - rows.length, ...jobStats(rows, overdueSec), minutes_over_target: excessMin(rows) },
+      by_night: groupStats(rows, r => r.night, nights),
+      by_job: groupStats(rows, jobOf, Object.values(JOBS)).map(g => ({ ...g, minutes_over_target: excessMin(rows.filter(r => jobOf(r) === g.group)) })),
+      by_hour_block: groupStats(rows, r => r.hour_block, blockLabels(rows, c)),
+      by_job_and_hour_block: Object.values(JOBS).flatMap(j => groupStats(rows.filter(r => jobOf(r) === j), r => r.hour_block, blockLabels(rows, c)).map(g => ({ job: j, ...g }))),
+      by_section: groupStats(rows.filter(r => r.section), r => r.section_label),
+      by_bar_side: groupStats(rows.filter(r => r.target_role === 'bartender' || r.target_role === 'busser'), r => r.side_label),
+      people,
+      items_most_requested: itemStats.slice().sort((a, b) => b.requests - a.requests).slice(0, 20),
+      items_slowest: itemStats.filter(i => i.n >= 2 && i.avg_sec != null).sort((a, b) => b.avg_sec - a.avg_sec).slice(0, 15),
+      senders,
       server_visit_check: { yes: visits.filter(r => r.visit_check === 'yes').length, no: visits.filter(r => r.visit_check === 'no').length,
         ten_plus: visits.filter(r => r.visit_check === '10+').length, unanswered: visits.filter(r => !r.visit_check).length },
     };
-    const text = `You are an experienced restaurant floor-operations coach. Below is ServTek data for ${data.restaurant || 'a restaurant'}, ${label}.
-ServTek times every request between staff: drinks the bartender makes, supplies the busser brings the bar, requests the host dispatches, and errands runners run. Times are in seconds.
+    const text = `You are a senior restaurant operations analyst and floor coach. I run ${data.restaurant || 'a restaurant'} and use ServTek, an app that times every hand-off between staff: drinks the bartender makes for bussers, supplies the busser brings the bar, requests runners send the host (which the host dispatches), and errands the host sends runners. The data below covers ${label}. Every number is real; nothing is estimated.
 
-Please give me:
-1. A short summary of how the floor did (speed, on-time rate, late and nudged requests) and any trend across nights.
-2. Which staff members need help or coaching, ranked, with the specific numbers behind each and a concrete coaching action.
-3. Who is doing well and what others can learn from them.
-4. The busiest or slowest times, sections and bar sides, and staffing or setup changes that would help.
-5. Items requested most often that should be stocked or prepped before the shift.
-Be specific and fair: note when a person has too few requests to judge.
+Targets: every request done within ${TARGET / 60} minutes; a request goes red (late) after ${overdueMin} minutes. All times in the data are seconds — write them as minutes:seconds (e.g. 4:05).
+
+I need a surgically detailed review. Use only this data, quote the exact numbers behind every claim, and say "too few requests to judge" for anyone or anything with fewer than 5 requests instead of guessing.
+
+1. HEADLINE — 4 to 6 bullets: overall speed, on-time %, late and nudged counts, minutes lost over target, and whether things got better or worse night to night.
+
+2. STAFF SPEED RANKING — one table per job (making drinks, bar supplies, host requests, runner errands, plus host dispatching and runner pick-up). Rank fastest to slowest with columns: rank, name, requests, average, p90, on-time %, late, nudged, minutes over target. Mark small samples.
+
+3. WHO NEEDS COACHING — rank the people who need help most, by minutes over target and late/nudged counts. For each person:
+   - the problem in one line;
+   - the evidence: exact numbers, which nights, which hour blocks, and their slowest requests (item, time, seconds);
+   - the most likely cause, based on the pattern (e.g. only slow in the rush, only on certain items, getting worse each night);
+   - one specific coaching action for their next shift;
+   - a measurable target for next week (e.g. "on-time from 62% to 85%, p90 under 6:00").
+
+4. WHAT NEEDS TO BE FIXED — problems in the operation, not the person: slow jobs, hour blocks, bar sides, sections and items (use items_slowest and by_job_and_hour_block). Rank by minutes over target. For each give the evidence and a concrete fix (staffing, prep or par levels, station setup, who covers what), and the expected effect.
+
+5. NEEDS MORE ATTENTION — a watch list of things that aren't failing yet but are trending the wrong way or are borderline, with the numbers.
+
+6. RECOGNITION — who is performing best and what the rest of the team can copy from them.
+
+7. GRAPHS — build an interactive dashboard (an artifact) from this data with: average time per person for each job (bar chart, target line at ${TARGET / 60}:00), on-time % per person, nightly trend lines (average and on-time %), a job × hour-block heat map of average time, and the slowest items. Label every axis, use the real names and numbers, and don't invent data.
+
+8. NEXT 7 DAYS — a short action plan: the 3 changes that would save the most minutes, who owns each, and how we'll know it worked.
 
 DATA (JSON):
-${JSON.stringify(data, null, 1)}
+${JSON.stringify(data)}
 `;
     return { data, text };
   }

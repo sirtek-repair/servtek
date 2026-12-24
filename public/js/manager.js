@@ -158,7 +158,7 @@
     return { nights, rows: nights.flatMap(nt => ServTekReports.nightRows(all, nt, config, { includeCancelled: true })) };
   }
   async function aiPackage() {
-    const n = Number($('ai-range')?.value || 7);
+    const n = Number($('ai-range')?.value || 7); // copy, share and download all use the period picked (last 7 nights unless changed)
     const { nights, rows } = await fetchNights(n);
     const label = n === 1 ? `the night of ${nights[0]}` : `the ${n} nights ${nights[0]} to ${nights[nights.length - 1]}`;
     return { ...ServTekReports.aiPackage(rows, config, { label, nights, overdueMin: config.overdue_minutes || 3 }), name: `servtek-coaching-${nights[0]}${n > 1 ? '-to-' + nights[nights.length - 1] : ''}` };
@@ -193,10 +193,10 @@
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. dispatched → done is the time from the host dispatching (or a runner tapping on my way) until done. undone (cancelled) requests are left out.</p>
       <div class="ai-share">
         <h2 class="sec">share with ai</h2>
-        <p class="note">a ready-made package (instructions + every timed job, per person) to paste into ChatGPT, Claude or any AI assistant. it asks for who needs help or coaching, who's doing well, the busiest times and what to stock. it includes staff names and no guest information.</p>
+        <p class="note">copies a detailed prompt plus every timed job from the last 7 nights (up to the night picked above). paste it into Claude: it ranks staff by speed for each job, says who needs coaching and exactly why, what needs fixing, what to watch, and builds graphs. staff names are included; there's no guest information.</p>
         <div class="ai-row">
-          <select id="ai-range" aria-label="period"><option value="1">this night</option><option value="7" selected>last 7 nights</option><option value="30">last 30 nights</option></select>
-          <button type="button" class="btn-small slate" data-ai="copy">Copy for AI</button>
+          <select id="ai-range" aria-label="period"><option value="7" selected>last 7 nights</option><option value="30">last 30 nights</option></select>
+          <button type="button" class="btn-small slate" data-ai="copy">Copy for Claude</button>
           <button type="button" class="btn-small" data-ai="share">Share…</button>
           <button type="button" class="btn-small" data-ai="download">Download</button>
         </div>

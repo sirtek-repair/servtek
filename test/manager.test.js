@@ -88,12 +88,17 @@ test('coaching + AI package: every timed job per person, ready to paste', async 
   for (const p of people) for (const j of p.jobs) assert.ok(j.on_time_pct == null || (j.on_time_pct >= 0 && j.on_time_pct <= 100));
   const all = await nightRows(true);
   const pkg = R.aiPackage(all, config, { label: 'the night of ' + NIGHT, nights: [NIGHT], overdueMin: 3 });
-  assert.ok(pkg.text.startsWith('You are an experienced restaurant floor-operations coach'));
-  assert.ok(/need help or coaching/.test(pkg.text));
+  assert.ok(pkg.text.startsWith('You are a senior restaurant operations analyst and floor coach'));
+  for (const part of ['STAFF SPEED RANKING', 'WHO NEEDS COACHING', 'WHAT NEEDS TO BE FIXED', 'NEEDS MORE ATTENTION', 'GRAPHS']) assert.ok(pkg.text.includes(part), part);
   const data = JSON.parse(pkg.text.slice(pkg.text.indexOf('DATA (JSON):') + 12));
-  assert.equal(data.totals.requests, rows.length); assert.equal(data.totals.undone_cancelled, all.length - rows.length);
+  assert.equal(data.totals.requests, rows.length);
   assert.deepEqual(data.people.map(p => p.name), people.map(p => p.name));
-  assert.ok(data.most_requested.length && data.by_job.length && data.by_hour_block.length);
+  assert.ok(data.items_most_requested.length && data.by_job.length && data.by_hour_block.length && data.by_job_and_hour_block.length);
+  for (const p of data.people.filter(p => p.jobs.length)) {
+    assert.ok(Array.isArray(p.by_night) && p.by_night.length && Array.isArray(p.slowest) && p.slowest.length <= 5, p.name);
+    assert.equal(typeof p.minutes_over_target, 'number');
+  }
+  assert.equal(data.totals.undone, all.length - rows.length);
 });
 
 test('requests CSV for a night: all rows incl. cancelled, local time, intervals, formula-safe', async () => {
