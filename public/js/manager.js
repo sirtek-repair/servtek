@@ -165,20 +165,49 @@
     const label = `the ${n} nights ${nights[0]} to ${nights[nights.length - 1]}`, prevLabel = `the ${n} nights before (${prevNights[0]} to ${prevNights[prevNights.length - 1]})`;
     return { ...ServTekReports.aiPackage(rows, config, { label, nights, overdueMin: config.overdue_minutes || 3, prevRows, prevLabel }), name: `servtek-report-${nights[0]}-to-${nights[nights.length - 1]}` };
   }
+  // The package is built ahead (when the report opens or the period changes) so Copy can write to the clipboard
+  // straight from the tap: iPhone and iPad Safari refuse to copy once a tap has waited on the network.
+  const pkgCache = new Map(); // key -> { promise, value }
+  function getPkg() {
+    const key = `${night()}|${$('ai-range')?.value || 7}`;
+    if (!pkgCache.has(key)) {
+      const entry = { promise: aiPackage() };
+      entry.promise.then(v => { entry.value = v; }, () => pkgCache.delete(key));
+      pkgCache.set(key, entry);
+    }
+    return pkgCache.get(key);
+  }
+  $('report').addEventListener('change', e => { if (e.target.id === 'ai-range') getPkg(); });
+  async function copyPkg() {
+    const entry = getPkg();
+    if (entry.value) { await ServTek.copyText(entry.value.text, true); return; }       // ready: plain copy, still inside the tap
+    if (window.ClipboardItem && navigator.clipboard?.write) {                            // not ready: hand Safari a promise now
+      try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': entry.promise.then(p => new Blob([p.text], { type: 'text/plain' })) })]); return; }
+      catch (err) { if (err.name === 'AbortError') throw err; }
+    }
+    await ServTek.copyText((await entry.promise).text, true);                            // other browsers
+  }
   $('report').addEventListener('click', async e => {
     const b = e.target.closest('[data-ai]'); if (!b) return;
     const what = b.dataset.ai; b.disabled = true;
     try {
-      const pkg = await aiPackage();
-      if (what === 'copy') { await ServTek.copyText(pkg.text, true); flash('copied — paste it into your AI assistant.', 'ok', 3000); }
-      else if (what === 'download') download(`${pkg.name}.txt`, pkg.text);
+      if (what === 'copy') {
+        await copyPkg();
+        flash('copied — open Claude and paste it into a new chat.', 'ok', 3500);
+        return;
+      }
+      const pkg = await getPkg().promise;
+      if (what === 'download') download(`${pkg.name}.txt`, pkg.text);
       else {
         const file = new File([pkg.text], `${pkg.name}.txt`, { type: 'text/plain' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'ServTek coaching data' });
         else if (navigator.share) await navigator.share({ title: 'ServTek coaching data', text: pkg.text });
         else { await ServTek.copyText(pkg.text, true); flash('sharing isn’t available here — copied instead.', 'info', 3000); }
       }
-    } catch (err) { if (err.name !== 'AbortError') flash(`couldn’t make the package: ${esc(err.message)}`); }
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      flash(what === 'copy' ? 'couldn’t copy on this device — use Share… or Download instead.' : `couldn’t make the package: ${esc(err.message)}`);
+    }
     finally { b.disabled = false; }
   });
 
@@ -215,6 +244,7 @@
       [box.querySelector('[data-g="ontime"]'), data.nights.map(n => ({ x: shortNight(n), y: byNight[n]?.on_time_pct ?? null, n: byNight[n]?.n, bad: (byNight[n]?.on_time_pct ?? 100) < 80 })), { min: 0, max: 100, target: 80, targetLabel: '80%', fmt: v => `${Math.round(v)}%`, label: '% on time by night' }],
     ];
     graphLines.forEach(([el, pts, o]) => el && C.line(el, pts, o));
+    setTimeout(() => { if ($('ai-range')) getPkg(); }, 300); // build the Claude package ahead so Copy works straight from the tap
     renderRecs(ServTekReports.recommendations(data), `the 7 nights ${shortNight(data.nights[0])} to ${shortNight(data.nights[data.nights.length - 1])}`);
   }
   // Team recommendations (same 7 nights): per person status, why, what to try, goal, who to pair with, a note to send.
@@ -256,6 +286,7 @@
   window.addEventListener('resize', () => { clearTimeout(graphResize); graphResize = setTimeout(() => graphLines.forEach(([el, pts, o]) => el && el.isConnected && window.ServTekCharts.line(el, pts, o)), 200); });
 
   async function loadReport() {
+    pkgCache.clear();
     nightRowsCache = await fetchNight();
     const r = ServTekReports.report(active(nightRowsCache), config);
     const o = r.overall;
