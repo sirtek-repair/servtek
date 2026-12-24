@@ -135,4 +135,4 @@ Admin → floor → **request buttons**: the quick-request buttons on the host s
 
 ## Where the app opens
 
-Opening ServTek while logged in: managers always land on the manager home; staff with more than one dashboard get the position picker; everyone else goes straight to their dashboard.
+Logging in or opening ServTek while logged in: managers always land on the manager home; staff with more than one dashboard get the position picker; everyone else goes straight to their dashboard.

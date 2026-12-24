@@ -678,3 +678,6 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
 .pin-gen input { flex: 1; min-width: 0; }
 .pin-gen .btn-small { flex: none; white-space: nowrap; }
 .staff-form .pin-gen button.slate, .staff-card .pin-gen button.slate { background-color: var(--slate); background-image: var(--slate-shimmer); border: 1px solid #5f7d93; color: #0c0c0e; padding: 10px 14px; }
+.pin-gen input::placeholder { font-size: 12px; letter-spacing: 0; opacity: .85; } /* "new PIN" fits beside the Generate button */
+.staff-form .pin-gen button.slate, .staff-card .pin-gen button.slate { padding: 8px 10px; font-size: 12px; }
+.pin-gen input { min-width: 64px; }
