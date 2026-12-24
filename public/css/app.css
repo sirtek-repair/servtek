@@ -272,7 +272,7 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .topbar .brand { gap: 12px; line-height: 1; padding-right: 4px; }
 .topbar .page-title { margin-left: 2px; }
 .demo-tag { background: var(--amber); color: #0c0c0e; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; letter-spacing: .04em; }
-.wifi-btn { background: var(--surface2); padding: 9px 12px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); border-radius: 10px; color: var(--text); }
+.wifi-btn { background-color: var(--slate); background-image: var(--slate-shimmer); padding: 9px 12px; font-size: 13px; font-weight: 600; border: 1px solid #5f7d93; border-radius: 10px; color: #0c0c0e; }
 /* smaller account buttons */
 .small-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
 .btn-small { min-height: 44px; padding: 0 18px; font-size: 14px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; color: var(--text); }
@@ -661,3 +661,11 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
   background: var(--slate-tint); color: var(--text); font-size: 13px; font-weight: 500; text-decoration: none; text-transform: none; width: auto; font-family: inherit; }
 .tm-btn:active { background: var(--slate); color: #0c0c0e; }
 .tm-none { color: var(--muted); font-size: 12px; }
+
+/* switching dashboards: the icon (smaller) with the dashboard's name under it */
+#st-splash.sw { flex-direction: column; gap: 18px; }
+#st-splash.sw-in { animation: st-fade-in .26s cubic-bezier(.4, 0, .2, 1) both; }
+#st-splash.sw-in svg { animation: st-splash-in .3s cubic-bezier(.4, 0, .2, 1) both; }
+#st-splash .sw-label { position: relative; font-family: Georgia, 'Times New Roman', serif; font-size: 22px; color: var(--text); letter-spacing: .02em; text-transform: lowercase; }
+#st-splash.sw-in .sw-label { animation: st-fade-in .3s .05s cubic-bezier(.4, 0, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { #st-splash.sw-in, #st-splash.sw-in svg, #st-splash.sw-in .sw-label { animation: none; } }

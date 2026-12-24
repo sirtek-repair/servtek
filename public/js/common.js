@@ -185,10 +185,27 @@
   })();
 
   // Switch this device to another dashboard (bartender: pass a side).
+  // Switching dashboards: the screen fades to the ServTek icon with the dashboard's name, the next dashboard opens
+  // under it (its page continues the same card, see the switch script in each page) and it fades away once ready.
+  ServTek.LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" ><defs><linearGradient id="spgs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4a262"/><stop offset=".45" stop-color="#a3823f"/><stop offset="1" stop-color="#7f6330"/></linearGradient><linearGradient id="spgh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8e4" stop-opacity=".28"/><stop offset=".48" stop-color="#fff8e4" stop-opacity="0"/></linearGradient></defs><rect width="512" height="512" fill="url(#spgs)"/><rect width="512" height="512" fill="url(#spgh)"/><defs><clipPath id="spc"><circle cx="255.5" cy="255.5" r="185.5"/></clipPath><clipPath id="spt"><rect x="0" y="0" width="342.50" height="255.5"/><rect x="168.50" y="255.5" width="343.50" height="256.0"/></clipPath></defs><g fill="none" stroke="#0c0c0e" stroke-width="11" stroke-linejoin="miter" stroke-miterlimit="10"><circle cx="255.5" cy="255.5" r="180.0"/><g clip-path="url(#spc)"><g clip-path="url(#spt)"><path d="M85.53 196.25 L340.70 196.25 M168.04 98.18 L340.70 196.25 L170.30 314.75 L342.96 412.82 M170.30 314.75 L425.47 314.75"/></g></g></g></svg>';
+  ServTek.switchCard = function (label) {
+    document.getElementById('st-splash')?.remove();
+    const d = document.createElement('div'); d.id = 'st-splash'; d.className = 'sw sw-in';
+    d.innerHTML = ServTek.LOGO_SVG + `<div class="sw-label">${ServTek.esc(label)}</div>`;
+    d.style.setProperty('--spz', Math.min(150, Math.round(Math.min(screen.width, screen.height) * 0.2)) + 'px');
+    document.body.appendChild(d);
+    return { el: d, ready: new Promise(ok => setTimeout(ok, 260)), cancel: () => { d.style.transition = 'opacity 200ms'; d.style.opacity = '0'; setTimeout(() => d.remove(), 220); } };
+  };
   ServTek.switchTo = async function (role, side, hash) {
     if (role === 'bartender' && side) sessionStorage.setItem('st_side_pick', side);
-    const r = await ServTek.rpc('st_switch', { p_role: role, p_side: side || null });
+    const label = role === 'bartender' && side ? (ServTek.sideLabelFor?.(side) || 'bar') : (ServTek.DASH_LABEL[role] || '');
+    const card = ServTek.switchCard(label);
+    let r;
+    try { r = await ServTek.rpc('st_switch', { p_role: role, p_side: side || null }); }
+    catch (x) { card.cancel(); throw x; }
     localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    await card.ready;
+    sessionStorage.setItem('st_sw', JSON.stringify({ t: Date.now(), l: label }));
     location.replace(ServTek.HOME[role] + (hash || ''));
   };
 
@@ -687,6 +704,7 @@
       overdue_minutes: lastConfig?.overdue_minutes || 3,
     };
   };
+  ServTek.sideLabelFor = id => { const sd = lastConfig?.sides?.[id]; return sd ? String(sd.header || sd.label || '').toLowerCase() : null; };
   let drinksCache = null;
   ServTek.loadConfig = async function () {
     try {
