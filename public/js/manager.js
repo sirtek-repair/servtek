@@ -245,14 +245,14 @@
     ];
     graphLines.forEach(([el, pts, o]) => el && C.line(el, pts, o));
     setTimeout(() => { if ($('ai-range')) getPkg(); }, 300); // build the Claude package ahead so Copy works straight from the tap
-    renderRecs(ServTekReports.recommendations(data), `the 7 nights ${shortNight(data.nights[0])} to ${shortNight(data.nights[data.nights.length - 1])}`);
+    renderRecs(ServTekReports.recommendations(data), `the 7 nights ${shortNight(data.nights[0])} to ${shortNight(data.nights[data.nights.length - 1])}`, data);
   }
   // Team recommendations (same 7 nights): per person status, why, what to try, goal, who to pair with, a note to send.
   const LEVELS = { coach: 'needs coaching', watch: 'watch', great: 'doing great', ok: 'on track', few: 'too few to judge' };
-  let lastRecs = null, lastRecsLabel = '';
-  function renderRecs(rec, label) {
+  let lastRecs = null, lastRecsLabel = '', lastRecsData = null;
+  function renderRecs(rec, label, data) {
     const box = $('recs'); if (!box) return;
-    lastRecs = rec; lastRecsLabel = label || 'the last 7 nights';
+    lastRecs = rec; lastRecsLabel = label || 'the last 7 nights'; lastRecsData = data;
     const li = list => list.map(x => `<li>${esc(x)}</li>`).join('');
     const person = p => `<div class="rec rec-${p.level}">
         <div class="rec-head"><b>${esc(p.name)}</b><span class="rec-badge">${LEVELS[p.level]}</span><small>${p.total} jobs${p.minutes_over_target ? ` · ${p.minutes_over_target} min over target` : ''}</small></div>
@@ -268,15 +268,18 @@
     box.innerHTML = `<h2 class="sec">team recommendations · last 7 nights</h2>
       <p class="note">worked out from every timed job: who needs coaching and why, what to try, a goal, and a kind note you can copy and text them or bring up at pre-shift. based on numbers only, so use your judgment too (a tough section or a new hire can explain a slow week).</p>
       <div class="rec rec-team"><div class="rec-head"><b>the whole team</b></div><ul>${rec.team.length ? li(rec.team) : '<li>nothing to flag.</li>'}</ul>
-        <div class="rec-actions"><button type="button" class="btn-small slate" data-rec-team="team">Copy</button></div></div>
+        <div class="rec-actions"><button type="button" class="btn-small slate" data-rec-team="team">Copy for team</button><button type="button" class="btn-small slate" data-rec-team="claude">Copy for Claude</button></div></div>
       <div class="recs-grid">${main.map(person).join('') || '<p class="note">nobody needs coaching right now.</p>'}</div>
       ${rest.length ? `<details class="recs-more"><summary>${rest.length} more on track or too few to judge</summary><div class="recs-grid">${rest.map(person).join('')}</div></details>` : ''}`;
   }
   $('report').addEventListener('click', e => {
     const t = e.target.closest('[data-rec-team]');
     if (t && lastRecs) {
-      ServTek.copyText(lastRecs.team.map(x => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n'), true) // exactly the whole-team text shown, nothing added
-        .then(() => flash('copied.', 'ok', 2000), () => {});
+      const forClaude = t.dataset.recTeam === 'claude';
+      const text = forClaude
+        ? ServTekReports.teamPrompt(lastRecs, lastRecsData, { label: lastRecsLabel, restaurant: config.restaurant?.name })
+        : lastRecs.team.map(x => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n'); // exactly the whole-team text shown
+      ServTek.copyText(text, true).then(() => flash(forClaude ? 'copied — paste it into a new Claude chat.' : 'copied — paste it into your team chat.', 'ok', 2500), () => {});
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
