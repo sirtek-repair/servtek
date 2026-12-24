@@ -159,9 +159,11 @@
   }
   async function aiPackage() {
     const n = Number($('ai-range')?.value || 7); // copy, share and download all use the period picked (last 7 nights unless changed)
-    const { nights, rows } = await fetchNights(n);
-    const label = n === 1 ? `the night of ${nights[0]}` : `the ${n} nights ${nights[0]} to ${nights[nights.length - 1]}`;
-    return { ...ServTekReports.aiPackage(rows, config, { label, nights, overdueMin: config.overdue_minutes || 3 }), name: `servtek-coaching-${nights[0]}${n > 1 ? '-to-' + nights[nights.length - 1] : ''}` };
+    const both = await fetchNights(2 * n); // this period and the one before it, for week-over-week
+    const prevNights = both.nights.slice(0, n), nights = both.nights.slice(n);
+    const rows = both.rows.filter(r => nights.includes(r.night)), prevRows = both.rows.filter(r => prevNights.includes(r.night));
+    const label = `the ${n} nights ${nights[0]} to ${nights[nights.length - 1]}`, prevLabel = `the ${n} nights before (${prevNights[0]} to ${prevNights[prevNights.length - 1]})`;
+    return { ...ServTekReports.aiPackage(rows, config, { label, nights, overdueMin: config.overdue_minutes || 3, prevRows, prevLabel }), name: `servtek-report-${nights[0]}-to-${nights[nights.length - 1]}` };
   }
   $('report').addEventListener('click', async e => {
     const b = e.target.closest('[data-ai]'); if (!b) return;
@@ -268,7 +270,7 @@
       <div class="recs" id="recs"></div>
       <div class="ai-share">
         <h2 class="sec">share with ai</h2>
-        <p class="note">copies a detailed prompt plus every timed job from the last 7 nights (up to the night picked above). paste it into Claude: it ranks staff by speed for each job, says who needs coaching and exactly why, what needs fixing, what to watch, and builds graphs. staff names are included; there's no guest information.</p>
+        <p class="note">copies a detailed prompt plus every request from the last 7 nights (up to the night picked above) and the 7 nights before for comparison. paste it into Claude for a full report: data check, week over week, staff rankings and a scorecard for everyone, what needs fixing, graphs and a plan. staff names are included; there's no guest information.</p>
         <div class="ai-row">
           <select id="ai-range" aria-label="period"><option value="7" selected>last 7 nights</option><option value="30">last 30 nights</option></select>
           <button type="button" class="btn-small slate" data-ai="copy">Copy for Claude</button>

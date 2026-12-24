@@ -114,6 +114,7 @@
   const JOBS = { bartender: 'making drinks (bartender)', busser: 'bar supplies (busser)', host: 'runner → host requests (host)',
     run: 'errands from the host (runner)', runner: 'handled themselves (runner)' };
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+  const KEY_OF_JOB = Object.fromEntries(Object.entries(JOBS).map(([k, v]) => [v, k]));
   function jobStats(rows, overdueSec) {
     const t = rows.map(r => r.bartender_completion_sec).filter(x => x != null);
     const st = stats(t);
@@ -145,7 +146,7 @@
 
   // A package to paste or share into Claude (or any AI assistant): a detailed coaching prompt + the numbers.
   // ServTek stores no guest information; the data has staff names and request details only.
-  function aiPackage(nrowsAll, c, { label, nights, overdueMin = 3 }) {
+  function aiPackage(nrowsAll, c, { label, nights, overdueMin = 3, prevRows = null, prevLabel = null, rawLimit = 3000 }) {
     const rows = nrowsAll.filter(r => r.status !== 'cancelled'), overdueSec = overdueMin * 60, TARGET = 300;
     const jobOf = r => JOBS[r.target_role || 'bartender'] || r.target_role;
     const groupStats = (list, keyFn, order) => groupBy(list, keyFn, order).map(g => ({ group: keyFn(g[0]), ...jobStats(g, overdueSec) }));
@@ -153,10 +154,25 @@
     const lt = iso => localTime(iso, c).slice(11, 16);
     // per person: every job they finished, with a nightly trend, hour blocks, slowest requests and minutes lost
     const finished = rows.filter(r => r.completed_at && r.completed_by != null);
+    // peer baseline: the team's median time for the same job in the same hour block (so a rush-heavy shift isn't punished)
+    const medianOf = l => { const v = l.slice().sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
+    const peerKey = r => `${r.target_role || 'bartender'}|${r.hour_block}`;
+    const peerMed = {}; for (const r of finished) (peerMed[peerKey(r)] ||= []).push(r.bartender_completion_sec ?? 0);
+    for (const k of Object.keys(peerMed)) peerMed[k] = medianOf(peerMed[k]);
+    const vsPeer = list => { const d = list.filter(r => r.bartender_completion_sec != null).map(r => r.bartender_completion_sec - peerMed[peerKey(r)]); return d.length ? Math.round(d.reduce((t, x) => t + x, 0) / d.length) : null; };
+    const busiest = groupBy(rows, r => r.hour_block, null).sort((x, y) => y.length - x.length)[0]?.[0]?.hour_block || null;
+    const prevFinished = (prevRows || []).filter(r => r.status !== 'cancelled' && r.completed_at && r.completed_by != null);
+    const prevStats = (name, key) => { const l = prevFinished.filter(r => (r.completed_by_name || 'unknown') === name && (r.target_role || 'bartender') === key); if (!l.length) return null; const st = jobStats(l, overdueSec); return { n: st.n, avg_sec: st.avg_sec, on_time_pct: st.on_time_pct, late: st.late }; };
     const people = coaching(rows, c, overdueMin).map(p => {
       const mine = finished.filter(r => (r.completed_by_name || 'unknown') === p.name);
+      const active = new Set(nrowsAll.filter(r => [r.created_by_name, r.completed_by_name, r.dispatched_by_name].includes(p.name)).map(r => r.night));
+      p = { ...p, jobs: p.jobs.map(j => { const key = KEY_OF_JOB[j.job] || 'bartender'; const l = mine.filter(r => (r.target_role || 'bartender') === key);
+        return { ...j, vs_peer_sec: vsPeer(l), previous_period: prevRows ? prevStats(p.name, key) : undefined }; }) };
       return {
         ...p,
+        nights_worked: active.size, jobs_per_night: active.size ? Math.round((mine.length / active.size) * 10) / 10 : null,
+        share_in_busiest_block: busiest && mine.length ? Math.round((mine.filter(r => r.hour_block === busiest).length / mine.length) * 100) : null,
+        vs_peer_sec: vsPeer(mine),
         minutes_over_target: excessMin(mine),
         items: Object.entries(mine.reduce((m, r) => { const k = r.item_text || '—'; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([item, n]) => ({ item, n })),
         by_night: groupStats(mine, r => r.night, nights).map(({ group, n, avg_sec, on_time_pct, late, nudged }) => ({ night: group, n, avg_sec, on_time_pct, late, nudged })),
@@ -183,6 +199,9 @@
         nudged: 'someone had to nudge the request', minutes_over_target: `total minutes beyond the ${TARGET / 60}-minute target (lost time)`,
         dispatching: 'host: seconds from a runner request to the host dispatching it', picking_up: 'runner: seconds from a host errand to the runner tapping on my way',
         undone: 'requests the sender took back (often a mistake or duplicate)', jobs: JOBS,
+        vs_peer_sec: 'average seconds slower (+) or faster (-) than the team median for the same job in the same hour block — the fairest speed comparison',
+        nights_worked: 'nights the person sent, dispatched or finished at least one request', share_in_busiest_block: '% of their jobs that fell in the busiest hour block',
+        previous_period: 'the same stats for the period just before, for week-over-week comparison',
       },
       totals: { requests: rows.length, undone: nrowsAll.length - rows.length, ...jobStats(rows, overdueSec), minutes_over_target: excessMin(rows) },
       by_night: groupStats(rows, r => r.night, nights),
@@ -195,38 +214,64 @@
       items_most_requested: itemStats.slice().sort((a, b) => b.requests - a.requests).slice(0, 20),
       items_slowest: itemStats.filter(i => i.n >= 2 && i.avg_sec != null).sort((a, b) => b.avg_sec - a.avg_sec).slice(0, 15),
       senders,
+      previous_period: prevRows ? (() => { const pr = prevRows.filter(r => r.status !== 'cancelled'); return { period: prevLabel, totals: { requests: pr.length, ...jobStats(pr, overdueSec), minutes_over_target: excessMin(pr) },
+        by_job: groupStats(pr, jobOf, Object.values(JOBS)) }; })() : null,
+      busiest_hour_block: busiest,
       server_visit_check: { yes: visits.filter(r => r.visit_check === 'yes').length, no: visits.filter(r => r.visit_check === 'no').length,
         ten_plus: visits.filter(r => r.visit_check === '10+').length, unanswered: visits.filter(r => !r.visit_check).length },
     };
-    const text = `You are a senior restaurant operations analyst and floor coach. I run ${data.restaurant || 'a restaurant'} and use ServTek, an app that times every hand-off between staff: drinks the bartender makes for bussers, supplies the busser brings the bar, requests runners send the host (which the host dispatches), and errands the host sends runners. The data below covers ${label}. Every number is real; nothing is estimated.
+    // every request, one CSV row each, so the AI can compute anything we didn't
+    const hasDetail = rows.length + (nrowsAll.length - rows.length) > 0;
+    const rawAll = nrowsAll.slice().sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at));
+    const raw = rawAll.slice(-rawLimit);
+    const cols = ['night', 'time', 'hour_block', 'job', 'item', 'qty', 'section', 'seat', 'bar_side', 'sent_by', 'dispatched_by', 'dispatch_or_pickup_sec', 'done_by', 'time_to_done_sec', 'went_red', 'nudges', 'visit_check', 'undone', 'edited'];
+    const csv = [cols.join(','), ...raw.map(r => [r.night, lt(r.created_at), r.hour_block, (r.target_role || 'bartender'), r.item_text, r.quantity || 1, r.section_label || '', r.seat || '',
+      r.target_role === 'bartender' || r.target_role === 'busser' ? r.side_label : '', r.created_by_name, r.dispatched_by_name || '',
+      r.dispatched_at ? Math.round(secs(r.created_at, r.dispatched_at)) : '', r.completed_by_name || '', r.completed_at ? Math.round(r.bartender_completion_sec) : '',
+      r.escalated_at || (r.bartender_completion_sec ?? 0) > overdueSec ? 'y' : 'n', r.nudge_count || 0, r.visit_check || '', r.status === 'cancelled' ? 'y' : 'n', r.edited_at ? 'y' : 'n'].map(csvCell).join(','))].join('\n');
+    const people_n = data.people.length;
+    const text = `You are a senior restaurant operations analyst and floor coach. Write me a surgically detailed performance report for ${data.restaurant || 'my restaurant'} covering ${label}${prevRows ? `, compared with ${prevLabel}` : ''}.
 
-Targets: every request done within ${TARGET / 60} minutes; a request goes red (late) after ${overdueMin} minutes. All times in the data are seconds — write them as minutes:seconds (e.g. 4:05).
+ABOUT THE DATA
+ServTek is the app my staff use to hand work to each other. Every hand-off is timed:
+- bartender = a busser asks the bar for drinks; the bartender makes them and taps Done.
+- busser = the bar asks a busser for supplies (ice, fruit, glassware…); the busser brings them and taps Done.
+- host = a runner asks the host for help; the host dispatches someone (dispatch time), then it's done.
+- run = the host (or a manager) sends a runner an errand; the runner taps On My Way (pick-up time), then Done.
+- runner = a runner logged something they handled themselves.
+The person who tapped Done owns the time to done. Targets: done within ${TARGET / 60}:00; a request goes red (late) after ${overdueMin}:00 (for host requests: not dispatched within ${overdueMin}:00).
+Times in the data are seconds; always write them as m:ss. There is no guest information in this data.
 
-I need a surgically detailed review. Use only this data, quote the exact numbers behind every claim, and say "too few requests to judge" for anyone or anything with fewer than 5 requests instead of guessing.
+You get two things below:
+1. SUMMARY (JSON): pre-computed totals by night, job, hour block, section, bar side, item and person, with definitions. Per person: every job with count, average, p90, on-time %, late, nudged, minutes over target, vs_peer_sec (compared with teammates on the same job in the same hour block — use this for fair comparisons), nights worked, jobs per night, share of work in the busiest block, nightly trend, hour blocks, slowest requests${prevRows ? ', and the previous period for comparison' : ''}.
+2. REQUESTS (CSV): every request${raw.length < rawAll.length ? ` (the most recent ${raw.length} of ${rawAll.length})` : ''}, one row each. Use it to check the summary and to dig deeper (patterns by item, section, seat, who sent what to whom, repeat late items, back-to-back rushes, undone or edited requests).
 
-1. HEADLINE — 4 to 6 bullets: overall speed, on-time %, late and nudged counts, minutes lost over target, and whether things got better or worse night to night.
+HOW TO ANALYSE
+- Start by checking the data: row counts, nights covered, anything missing or odd (e.g. requests never finished, very long times that look like someone forgot to tap Done). Say how that affects the conclusions.
+- Judge people fairly: compare them with peers on the same job and hour block (vs_peer_sec), and account for workload (jobs per night, share in the rush). Separate problems with a person from problems with the setup (a slow item, an understaffed rush, one bar side).
+- Anyone or anything with fewer than 5 requests: say "too few to judge" instead of guessing.
+- Quote the exact numbers behind every claim. Use only this data; don't invent anything.
 
-2. STAFF SPEED RANKING — one table per job (making drinks, bar supplies, host requests, runner errands, plus host dispatching and runner pick-up). Rank fastest to slowest with columns: rank, name, requests, average, p90, on-time %, late, nudged, minutes over target. Mark small samples.
+THE REPORT — use these sections and headings
+1. Data check — 2 to 4 lines.
+2. Headline — 5 bullets: volume, average and p90 time, on-time %, late and nudged counts, minutes lost over target${prevRows ? ', each with the change vs the previous period (▲/▼ and the amount)' : ', and the night-to-night trend'}.
+3. ${prevRows ? 'Week over week — a table per job: this period vs previous for requests, average, on-time %, late; then the biggest improvements and declines by person.' : 'Night by night — a table of every night: requests, average, on-time %, late, nudged.'}
+4. Staff speed ranking — one table per job (drinks, bar supplies, host requests, runner errands, plus host dispatching and runner pick-up): rank, name, requests, average, p90, on-time %, vs peers, late, nudged, minutes over target${prevRows ? ', change vs previous' : ''}. Mark small samples.
+5. Staff scorecards — one block for EVERY person (${people_n} people), most urgent first: status (needs coaching / watch / doing great / too few to judge), strengths, problems with the evidence (nights, hour blocks, items, slowest requests with time and seconds), the likely root cause, one coaching action for the next shift, a measurable goal for next week (e.g. "on-time 62% → 85%, p90 under 6:00"), and who on the team they could learn from.
+6. What needs to be fixed — operational problems ranked by minutes lost: hour blocks, jobs, items, sections, bar sides, hand-off gaps (slow dispatch or pick-up). Evidence, root cause, a concrete fix (staffing, prep and par levels, station setup, who covers what) and the expected effect.
+7. Needs more attention — a watch list of things trending the wrong way or borderline, with the numbers.
+8. Recognition — who performed best and what others can copy.
+9. Graphs — build an interactive dashboard artifact from this data: average time and on-time % per person per job (bars, with the ${TARGET / 60}:00 target line), nightly trend lines${prevRows ? ' with the previous period for comparison' : ''}, a job × hour-block heat map of average time, the slowest items, and workload per person. Label every axis and use the real names and numbers.
+10. Next 7 days — the 3 changes that would save the most minutes, who owns each, and how we'll measure it.
+11. Questions for me — what you'd want to know to sharpen this (e.g. who was on which section, staffing levels, new hires), and what else ServTek should track.
 
-3. WHO NEEDS COACHING — rank the people who need help most, by minutes over target and late/nudged counts. For each person:
-   - the problem in one line;
-   - the evidence: exact numbers, which nights, which hour blocks, and their slowest requests (item, time, seconds);
-   - the most likely cause, based on the pattern (e.g. only slow in the rush, only on certain items, getting worse each night);
-   - one specific coaching action for their next shift;
-   - a measurable target for next week (e.g. "on-time from 62% to 85%, p90 under 6:00").
+Keep the tone factual and fair. This is for me as the manager; coaching happens one-on-one.
 
-4. WHAT NEEDS TO BE FIXED — problems in the operation, not the person: slow jobs, hour blocks, bar sides, sections and items (use items_slowest and by_job_and_hour_block). Rank by minutes over target. For each give the evidence and a concrete fix (staffing, prep or par levels, station setup, who covers what), and the expected effect.
-
-5. NEEDS MORE ATTENTION — a watch list of things that aren't failing yet but are trending the wrong way or are borderline, with the numbers.
-
-6. RECOGNITION — who is performing best and what the rest of the team can copy from them.
-
-7. GRAPHS — build an interactive dashboard (an artifact) from this data with: average time per person for each job (bar chart, target line at ${TARGET / 60}:00), on-time % per person, nightly trend lines (average and on-time %), a job × hour-block heat map of average time, and the slowest items. Label every axis, use the real names and numbers, and don't invent data.
-
-8. NEXT 7 DAYS — a short action plan: the 3 changes that would save the most minutes, who owns each, and how we'll know it worked.
-
-DATA (JSON):
+SUMMARY (JSON):
 ${JSON.stringify(data)}
+
+REQUESTS (CSV):
+${hasDetail ? csv : '(no requests in this period)'}
 `;
     return { data, text };
   }

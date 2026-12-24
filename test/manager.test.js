@@ -89,8 +89,15 @@ test('coaching + AI package: every timed job per person, ready to paste', async 
   const all = await nightRows(true);
   const pkg = R.aiPackage(all, config, { label: 'the night of ' + NIGHT, nights: [NIGHT], overdueMin: 3 });
   assert.ok(pkg.text.startsWith('You are a senior restaurant operations analyst and floor coach'));
-  for (const part of ['STAFF SPEED RANKING', 'WHO NEEDS COACHING', 'WHAT NEEDS TO BE FIXED', 'NEEDS MORE ATTENTION', 'GRAPHS']) assert.ok(pkg.text.includes(part), part);
-  const data = JSON.parse(pkg.text.slice(pkg.text.indexOf('DATA (JSON):') + 12));
+  for (const part of ['Data check', 'Staff speed ranking', 'Staff scorecards', 'What needs to be fixed', 'Needs more attention', 'Graphs', 'Questions for me', 'REQUESTS (CSV):']) assert.ok(pkg.text.includes(part), part);
+  const csv = pkg.text.slice(pkg.text.lastIndexOf('REQUESTS (CSV):') + 15).trim().split('\n');
+  assert.ok(csv[0].startsWith('night,time,hour_block,job,item'));
+  assert.equal(csv.length - 1, all.length, 'every request, one row each (undone included)');
+  for (const p of pkg.data.people.filter(p => p.jobs.length)) { assert.ok('vs_peer_sec' in p && 'nights_worked' in p, p.name); }
+  const prev = R.aiPackage(all, config, { label: 'x', nights: [NIGHT], prevRows: all, prevLabel: 'y' });
+  assert.ok(prev.text.includes('Week over week') && prev.data.previous_period.totals.requests === rows.length);
+  const js = pkg.text.slice(pkg.text.lastIndexOf('SUMMARY (JSON):') + 15, pkg.text.lastIndexOf('REQUESTS (CSV):'));
+  const data = JSON.parse(js);
   assert.equal(data.totals.requests, rows.length);
   assert.deepEqual(data.people.map(p => p.name), people.map(p => p.name));
   assert.ok(data.items_most_requested.length && data.by_job.length && data.by_hour_block.length && data.by_job_and_hour_block.length);
