@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
 <style>html{background:#0c0c0e;color-scheme:dark}</style><!-- dark from the first frame: no white flash before the styles load or between pages -->
-<!-- already logged in: straight to the dashboard before anything is drawn (that page checks the login) -->
-<script>try{var tk=localStorage.getItem('servtek_token'),u=JSON.parse(localStorage.getItem('servtek_user')||'null'),H={busser:'busser.html',runner:'runner.html',bartender:'bar.html',host:'host.html',manager:'manager.html'};if(tk&&u&&u.role&&H[u.role]&&!/[?&](pick|r)=/.test(location.search))location.replace(H[u.role])}catch(e){}</script>
+<!-- opening the app logged in: managers → manager home; several dashboards → pick one here; one → straight to it, before anything is drawn -->
+<script>try{var tk=localStorage.getItem('servtek_token'),u=JSON.parse(localStorage.getItem('servtek_user')||'null'),H={busser:'busser.html',runner:'runner.html',bartender:'bar.html',host:'host.html',manager:'manager.html'};var D=(u&&u.dashboards)||[];if(tk&&u&&u.role&&H[u.role]&&!/[?&](pick|r)=/.test(location.search)){if(D.indexOf('manager')>=0)location.replace('manager.html');else if(D.length<=1)location.replace(H[u.role])}}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -135,9 +135,11 @@
     // Already logged in on this device: go to the dashboard, or pick one.
     ServTek.rpc('st_me').then(me => {
       ServTek.setSession(ServTek.token(), me);
-      if (me.role && !pick) location.replace(ServTek.HOME[me.role]);
-      else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(me, true); }
-    }).catch(e => { if (e.network && ServTek.user()?.role) location.replace(ServTek.HOME[ServTek.user().role]); });
+      const d = me.dashboards || [];
+      if (!pick && d.includes('manager')) location.replace('manager.html');           // managers always open to the manager home
+      else if (!pick && me.role && d.length <= 1) location.replace(ServTek.HOME[me.role]);
+      else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(me, true); } // several dashboards: pick one
+    }).catch(e => { const u = ServTek.user(); if (e.network && u?.role) location.replace((u.dashboards || []).includes('manager') ? 'manager.html' : ServTek.HOME[u.role]); });
   }
   // This device's restaurant: from a link like index.html?r=millys, the code, or its first login.
   const linked = (location.search.match(/[?&]r=([a-z0-9_-]+)/i) || [])[1];

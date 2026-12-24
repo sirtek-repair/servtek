@@ -132,3 +132,7 @@ Each restaurant's manager saves its guest network in **admin → wi-fi** (only m
 ## Request buttons (managers)
 
 Admin → floor → **request buttons**: the quick-request buttons on the host screen ("need from a runner") and the runner screen. Add, rename, reorder (↑) or remove them, then save floor; screens pick them up on their next load. Only the manager dashboard shows this.
+
+## Where the app opens
+
+Opening ServTek while logged in: managers always land on the manager home; staff with more than one dashboard get the position picker; everyone else goes straight to their dashboard.
