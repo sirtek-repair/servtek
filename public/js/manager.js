@@ -243,9 +243,8 @@
   $('report').addEventListener('click', e => {
     const t = e.target.closest('[data-rec-team]');
     if (t && lastRecs) {
-      const all = t.dataset.recTeam === 'all';
-      ServTek.copyText(ServTekReports.recommendationsText(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name, people: all }), true)
-        .then(() => flash(all ? 'all recommendations copied.' : 'team notes copied — paste them into a text or your pre-shift notes.', 'ok', 2500));
+      ServTek.copyText(ServTekReports.recommendationsText(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name, people: false }), true)
+        .then(() => flash('team message copied — paste it wherever you need it.', 'ok', 2500));
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
