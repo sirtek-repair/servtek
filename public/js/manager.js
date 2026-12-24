@@ -304,7 +304,7 @@
         <p class="note">copies a detailed prompt plus every request from the last 7 nights (up to the night picked above) and the 7 nights before for comparison. paste it into Claude for a full report: data check, week over week, staff rankings and a scorecard for everyone, what needs fixing, graphs and a plan. staff names are included; there's no guest information.</p>
         <div class="ai-row">
           <select id="ai-range" aria-label="period"><option value="7" selected>last 7 nights</option><option value="30">last 30 nights</option></select>
-          <button type="button" class="btn-small slate" data-ai="copy">Copy for Claude</button>
+          <button type="button" class="btn-small slate" data-ai="copy">Copy</button>
           <button type="button" class="btn-small" data-ai="share">Share…</button>
           <button type="button" class="btn-small" data-ai="download">Download</button>
         </div>
