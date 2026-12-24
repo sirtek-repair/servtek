@@ -645,3 +645,18 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
 .versions li small { color: var(--muted); font-size: 11px; align-self: center; }
 .versions li span { grid-column: 1 / -1; color: var(--soft); font-size: 13px; text-transform: none; }
 .versions li.current b { color: var(--slate); }
+
+/* team: everyone's phone and email */
+.team-box { max-width: 520px; }
+.team-list { list-style: none; padding: 0; margin: 0 0 12px; max-height: 62vh; overflow-y: auto; text-align: left; }
+.team-list li { padding: 12px 2px; border-bottom: 1px solid var(--border); }
+.tm-name b { font-size: 15px; text-transform: none; }
+.tm-name small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.tm-name b + small:not(:last-child) { display: inline; margin-left: 4px; }
+.tm-line { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.tm-line .tm-btn { flex: 1 1 0; }
+.tm-val { flex: 1 0 100%; color: var(--soft); font-size: 14px; text-transform: none; word-break: break-all; }
+.tm-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--slate);
+  background: var(--slate-tint); color: var(--text); font-size: 13px; font-weight: 500; text-decoration: none; text-transform: none; width: auto; font-family: inherit; }
+.tm-btn:active { background: var(--slate); color: #0c0c0e; }
+.tm-none { color: var(--muted); font-size: 12px; }

@@ -784,6 +784,18 @@ begin
   return st_staff_list_core(a.rid);
 end $$;
 
+-- TEAM: everyone logged in sees their restaurant's active staff with the phone and email each person added.
+create or replace function st_team(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record;
+begin
+  select * into a from st_auth(p_token);
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'display_name', display_name,
+            'dashboards', to_jsonb(st_allowed_dashboards(dashboards)), 'phone', phone, 'email', email, 'me', id = a.staff_id)
+            order by ('manager' = any (dashboards)) desc, lower(display_name)), '[]')
+          from st_staff where restaurant_id = a.rid and active);
+end $$;
+
 -- PIN rules: 4–8 digits for everyone; unique per person within the restaurant.
 drop function if exists st_check_pin(text, boolean, bigint);
 create or replace function st_check_pin(p_pin text, p_manager boolean, p_except bigint, p_rid bigint) returns void
@@ -1816,7 +1828,7 @@ do $$ begin
     execute 'grant execute on function st_login(text,text,text), st_switch(text,text,text), st_logout(text), st_me(text), st_queue(text),
       st_create_request(text,text,text,text,text,text,text,int,text,text),
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
-      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_update_profile(text,text,text,text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
+      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_update_profile(text,text,text,text), st_team(text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),

@@ -354,6 +354,16 @@ test('my profile: anyone changes their own name, phone and email; rules checked;
   assert.equal(cleared.phone, null); assert.equal(cleared.email, null); assert.equal(cleared.display_name, 'runner1');
 });
 
+test('team: everyone sees their own restaurant’s active staff with phone and email', async () => {
+  await runner.call('st_update_profile', { p_name: 'runner1', p_phone: '512 555 0100', p_email: 'r@example.com' });
+  const t = (await busser.call('st_team')).body;
+  const r = t.find(x => x.display_name === 'runner1');
+  assert.equal(r.phone, '512 555 0100'); assert.equal(r.email, 'r@example.com'); assert.equal(r.me, false);
+  assert.ok(t.some(x => x.me), 'marks me');
+  assert.ok(!t.some(x => x.display_name === 'pin_secret'), 'no settings leak');
+  await runner.call('st_update_profile', { p_name: 'runner1', p_phone: '', p_email: '' });
+});
+
 test('every screen gets who is bartending each side', async () => {
   await restaff();
   const snap = await queue(busser);

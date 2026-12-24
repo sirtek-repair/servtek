@@ -185,11 +185,11 @@
   })();
 
   // Switch this device to another dashboard (bartender: pass a side).
-  ServTek.switchTo = async function (role, side) {
+  ServTek.switchTo = async function (role, side, hash) {
     if (role === 'bartender' && side) sessionStorage.setItem('st_side_pick', side);
     const r = await ServTek.rpc('st_switch', { p_role: role, p_side: side || null });
     localStorage.setItem(USER_KEY, JSON.stringify(r.user));
-    location.replace(ServTek.HOME[role]);
+    location.replace(ServTek.HOME[role] + (hash || ''));
   };
 
   // "Dashboards" button in the header for anyone with more than one dashboard (managers have all).
@@ -207,7 +207,7 @@
     if (me.demo && !document.querySelector('.demo-tag')) {
       document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span>');
     }
-    // Tapping your name opens a small menu: Settings and Log Out (managers too; their Settings is the settings tab).
+    // Tapping your name opens a small menu: Admin (managers), Team, Settings, Log Out.
     const who = document.getElementById('who');
     if (who) {
       who.classList.add('who-btn'); who.setAttribute('role', 'button'); who.tabIndex = 0; who.setAttribute('aria-haspopup', 'menu');
@@ -250,11 +250,13 @@
       <button type="button" class="btn-plain" data-act="close">close</button>`;
   };
 
-  // The menu under your name: Settings, Log Out.
+  // The menu under your name: Admin (managers), Team, Settings, Log Out.
   ServTek.openNameMenu = function (me, anchor, onManager) {
     const old = document.getElementById('name-menu'); if (old) { old.remove(); return; }
     const m = document.createElement('div'); m.id = 'name-menu'; m.className = 'name-menu'; m.setAttribute('role', 'menu');
     m.innerHTML = `<div class="nm-who"><b class="name">${ServTek.esc(me.display_name)}</b><small>${ServTek.esc(ServTek.DASH_LABEL[me.role] || '')}</small></div>
+      ${(me.dashboards || []).includes('manager') ? '<button type="button" role="menuitem" data-nm="admin">Admin</button>' : ''}
+      <button type="button" role="menuitem" data-nm="team">Team</button>
       <button type="button" role="menuitem" data-nm="settings">Settings</button>
       <button type="button" role="menuitem" class="danger" data-nm="logout">Log Out</button>`;
     document.body.appendChild(m);
@@ -267,8 +269,52 @@
       const a = e.target.closest('[data-nm]')?.dataset.nm; if (!a) return;
       close();
       if (a === 'logout') ServTek.logout();
+      else if (a === 'team') ServTek.openTeam();
+      else if (a === 'admin') { // managers: the admin tab of the manager dashboard
+        if (onManager && window.ServTekShowTab) window.ServTekShowTab('admin');
+        else ServTek.switchTo('manager', null, '#admin').catch(x => alert(x.message));
+      }
       else if (onManager && window.ServTekShowTab) window.ServTekShowTab('settings');
       else ServTek.openSettings(me);
+    };
+  };
+
+  // Team: everyone at this restaurant with their phone and email — tap to call, text, email or copy.
+  ServTek.copyText = async function (text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch {} t.remove(); }
+    flashMsg('ok', `copied ${text}`, null, 2000);
+  };
+  ServTek.openTeam = async function () {
+    document.getElementById('team')?.remove();
+    const esc = ServTek.esc;
+    const el = document.createElement('div'); el.className = 'overlay'; el.id = 'team';
+    el.innerHTML = '<div class="overlay-box team-box"><h2>team</h2><p class="note">loading…</p></div>';
+    document.body.appendChild(el);
+    const box = el.querySelector('.overlay-box');
+    let list;
+    try { list = await ServTek.rpc('st_team'); }
+    catch (e) { box.innerHTML = `<h2>team</h2><p class="note">couldn’t load the team — ${esc(e.message)}</p><button type="button" class="btn-plain" data-close>Close</button>`; list = null; }
+    if (list) {
+      const tel = p => String(p).replace(/[^\d+]/g, '');
+      box.innerHTML = `<h2>team</h2>
+        <p class="note">add or change your own phone and email in settings → my profile.</p>
+        <ul class="team-list">${list.map(m => `<li>
+          <div class="tm-name"><b>${esc(m.display_name)}</b>${m.me ? ' <small>(you)</small>' : ''}<small>${esc(ServTek.sortDash(m.dashboards || []).map(d => ServTek.DASH_LABEL[d]).join(' · '))}</small></div>
+          ${m.phone ? `<div class="tm-line"><span class="tm-val">${esc(m.phone)}</span>
+            <a class="tm-btn" href="tel:${esc(tel(m.phone))}">Call</a><a class="tm-btn" href="sms:${esc(tel(m.phone))}">Text</a>
+            <button type="button" class="tm-btn" data-copy="${esc(m.phone)}">Copy</button></div>` : ''}
+          ${m.email ? `<div class="tm-line"><span class="tm-val">${esc(m.email)}</span>
+            <a class="tm-btn" href="mailto:${esc(m.email)}">Email</a>
+            <button type="button" class="tm-btn" data-copy="${esc(m.email)}">Copy</button></div>` : ''}
+          ${!m.phone && !m.email ? '<div class="tm-line"><span class="tm-none">no phone or email added yet</span></div>' : ''}
+        </li>`).join('')}</ul>
+        <button type="button" class="btn-plain" data-close>Close</button>`;
+    }
+    el.onclick = e => {
+      if (e.target.closest('[data-close]')) return el.remove();
+      const c = e.target.closest('[data-copy]'); if (c) ServTek.copyText(c.dataset.copy);
     };
   };
 

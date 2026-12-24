@@ -124,6 +124,7 @@ Each restaurant's manager saves its guest network in **admin → wi-fi** (only m
 
 ## Name menu, profile and versions
 
-- Tapping your name (every screen, managers included) opens a menu: **Settings** and **Log Out**.
+- Tapping your name (every screen, managers included) opens a menu: **Admin** (managers only), **Team**, **Settings** and **Log Out**.
+- **Team** lists everyone at the restaurant with the phone and email they added: tap Call, Text, Email or Copy.
 - Settings → **my profile**: change your name, and add a phone number and email (both optional). Change My PIN is in Settings too.
 - The bottom of every page shows the version (e.g. `ServTek v1.90`); tap it to see previous versions and what changed in each.
