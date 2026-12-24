@@ -554,8 +554,9 @@ body.login-page::after {
 #st-splash svg { position: relative; width: var(--spz, 200px); height: var(--spz, 200px); display: block; flex: none; }
 /* a quick, quiet fade: the icon fades in (with a hint of scale), then the whole splash fades out into the app. The icon is drawn inline (nothing to download), and when the
    first page moves on, the fade carries on from where it was (negative animation delay). */
-#st-splash svg { animation: st-splash-in .6s cubic-bezier(.4, 0, .2, 1) var(--spd, 0ms) both; }
-#st-splash::before { animation: st-fade-in .6s cubic-bezier(.4, 0, .2, 1) var(--spd, 0ms) both; } /* the pattern fades in with the icon */
+#st-splash svg { animation: st-splash-in .35s cubic-bezier(.4, 0, .2, 1) both; }
+#st-splash::before { animation: st-fade-in .35s cubic-bezier(.4, 0, .2, 1) both; }
+#st-splash.cont svg, #st-splash.cont::before { animation: none; } /* a page that opens mid-splash shows it as it was, no replay */ /* the pattern fades in with the icon */
 @keyframes st-fade-in { from { opacity: 0; } }
 @keyframes st-splash-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #st-splash svg, #st-splash::before { animation: none; } #st-splash { transition: none !important; } }
