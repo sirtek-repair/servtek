@@ -689,3 +689,35 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
 .ai-row select { padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: #000; color: var(--text); font: inherit; }
 table.coach tr.needs td { background: rgba(220, 80, 70, .10); }
 table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+
+/* report graphs (drawn by js/charts.js) */
+.gcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; margin-bottom: 10px; }
+.gcard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
+.gcard h3 { margin: 0 0 2px; font-size: 16px; }
+.gcard .note { margin: 0 0 10px; }
+.ch-bars { display: grid; gap: 7px; }
+.ch-row { display: grid; grid-template-columns: minmax(90px, 34%) 1fr auto; gap: 10px; align-items: center; }
+.ch-label { min-width: 0; line-height: 1.15; }
+.ch-label b { display: block; font-size: 13px; font-weight: 600; text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-label small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-track { position: relative; height: 14px; background: var(--surface2); border-radius: 4px; }
+.ch-bar { position: absolute; left: 0; top: 0; bottom: 0; background: var(--slate); border-radius: 4px; }
+.ch-bar.bad { background: var(--red); }
+.ch-target { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px dashed var(--accent); z-index: 1; }
+.ch-val { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 42px; text-align: right; color: var(--text); }
+.ch-key { margin: 8px 0 0; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.ch-key-line { display: inline-block; width: 16px; border-top: 2px dashed var(--accent); }
+.ch-line-box { width: 100%; overflow: hidden; }
+.ch-line-box svg { display: block; }
+.ch-grid { stroke: var(--border); stroke-width: 1; }
+.ch-tline { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
+.ch-line { fill: none; stroke: var(--slate); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ch-dot { fill: var(--slate); stroke: var(--surface); stroke-width: 2; }
+.ch-dot.bad { fill: var(--red); }
+.ch-axis { fill: var(--muted); font-size: 11px; font-family: inherit; }
+@media (max-width: 600px) { /* phones: name above its bar so nothing is cut short */
+  .ch-row { grid-template-columns: 1fr auto; row-gap: 3px; }
+  .ch-label { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .ch-label b { flex: none; max-width: 60%; }
+  .ch-label small { min-width: 0; }
+}

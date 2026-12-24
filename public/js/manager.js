@@ -180,6 +180,43 @@
     finally { b.disabled = false; }
   });
 
+  // Graphs for the 7 nights up to the picked one: trends, speed and on-time per person, busiest times, slowest items.
+  let graphLines = [];
+  const shortNight = n => { const d = new Date(n + 'T12:00:00Z'); return d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' }); };
+  async function loadGraphs() {
+    const box = $('graphs'); if (!box) return;
+    const C = window.ServTekCharts, mss = C.mss;
+    let data;
+    try { const { nights, rows } = await fetchNights(7); data = ServTekReports.aiPackage(rows, config, { label: '', nights, overdueMin: config.overdue_minutes || 3 }).data; }
+    catch (err) { box.innerHTML = `<h2 class="sec">graphs · last 7 nights</h2><p class="note">couldn’t load graphs — ${esc(err.message)}</p>`; return; }
+    if (!$('graphs')) return; // left the tab
+    const jobs = data.people.flatMap(p => p.jobs.map(j => ({ ...j, name: p.name })));
+    const short = j => j.split(' (')[0];
+    const card = (title, note, body) => `<div class="gcard"><h3>${esc(title)}</h3>${note ? `<p class="note">${esc(note)}</p>` : ''}${body}</div>`;
+    box.innerHTML = `<h2 class="sec">graphs · last 7 nights</h2>
+      <p class="note">${data.totals.requests} requests from ${esc(shortNight(data.nights[0]))} to ${esc(shortNight(data.nights[data.nights.length - 1]))}. red = slower than the 5:00 target or under 80% on time. tap or hover a bar or point for its numbers.</p>
+      <div class="gcards">
+        ${card('average time to done, by night', 'lower is better', '<div class="ch-line-box" data-g="avg"></div>')}
+        ${card('% on time, by night', 'done within 5 minutes · higher is better', '<div class="ch-line-box" data-g="ontime"></div>')}
+        ${card('speed per person', 'average time to done for each job they finished', C.bars(jobs.filter(j => j.avg_sec != null).sort((a, b) => b.avg_sec - a.avg_sec).slice(0, 24)
+          .map(j => ({ label: j.name, sub: `${short(j.job)} · ${j.n} done`, value: j.avg_sec, text: mss(j.avg_sec), bad: j.avg_sec > 300 })), { target: 300, targetLabel: '5:00 target', fmt: mss }))}
+        ${card('on time per person', '% of their jobs done within 5 minutes', C.bars(jobs.filter(j => j.on_time_pct != null).sort((a, b) => a.on_time_pct - b.on_time_pct).slice(0, 24)
+          .map(j => ({ label: j.name, sub: `${short(j.job)} · ${j.n} done`, value: j.on_time_pct, text: `${j.on_time_pct}%`, bad: j.on_time_pct < 80 })), { max: 100, target: 80, targetLabel: '80%' }))}
+        ${card('busiest times', 'requests per hour block, with their average time', C.bars(data.by_hour_block.filter(h => h.n)
+          .map(h => ({ label: h.group, sub: `avg ${mss(h.avg_sec)} · ${h.on_time_pct ?? '—'}% on time`, value: h.n, text: String(h.n), bad: (h.avg_sec ?? 0) > 300 }))))}
+        ${card('slowest items', 'average time to done, items requested at least twice', C.bars(data.items_slowest.slice(0, 10)
+          .map(i => ({ label: i.item, sub: `${short(i.job)} · ${i.requests}×`, value: i.avg_sec, text: mss(i.avg_sec), bad: i.avg_sec > 300 })), { target: 300, targetLabel: '5:00 target', fmt: mss }))}
+      </div>`;
+    const byNight = Object.fromEntries(data.by_night.map(n => [n.group, n]));
+    graphLines = [
+      [box.querySelector('[data-g="avg"]'), data.nights.map(n => ({ x: shortNight(n), y: byNight[n]?.avg_sec ?? null, n: byNight[n]?.n, bad: (byNight[n]?.avg_sec ?? 0) > 300 })), { target: 300, targetLabel: '5:00 target', fmt: mss, step: 60, label: 'average time to done by night' }],
+      [box.querySelector('[data-g="ontime"]'), data.nights.map(n => ({ x: shortNight(n), y: byNight[n]?.on_time_pct ?? null, n: byNight[n]?.n, bad: (byNight[n]?.on_time_pct ?? 100) < 80 })), { min: 0, max: 100, target: 80, targetLabel: '80%', fmt: v => `${Math.round(v)}%`, label: '% on time by night' }],
+    ];
+    graphLines.forEach(([el, pts, o]) => el && C.line(el, pts, o));
+  }
+  let graphResize = 0;
+  window.addEventListener('resize', () => { clearTimeout(graphResize); graphResize = setTimeout(() => graphLines.forEach(([el, pts, o]) => el && el.isConnected && window.ServTekCharts.line(el, pts, o)), 200); });
+
   async function loadReport() {
     nightRowsCache = await fetchNight();
     const r = ServTekReports.report(active(nightRowsCache), config);
@@ -191,6 +228,7 @@
         <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.avg)}</div><div class="s">average · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
       </div>
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. dispatched → done is the time from the host dispatching (or a runner tapping on my way) until done. undone (cancelled) requests are left out.</p>
+      <div class="graphs" id="graphs"><h2 class="sec">graphs · last 7 nights</h2><p class="note">loading graphs…</p></div>
       <div class="ai-share">
         <h2 class="sec">share with ai</h2>
         <p class="note">copies a detailed prompt plus every timed job from the last 7 nights (up to the night picked above). paste it into Claude: it ranks staff by speed for each job, says who needs coaching and exactly why, what needs fixing, what to watch, and builds graphs. staff names are included; there's no guest information.</p>
@@ -203,6 +241,7 @@
       </div>
       ${coachTable(ServTekReports.coaching(active(nightRowsCache), config, config.overdue_minutes || 3))}
       ${table('By flow', r.by_flow)}${table('By section (runner requests)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('Sent by', r.by_staff)}${table('Dispatched by', r.by_dispatched)}${table('Completed by', r.by_completed)}`;
+    loadGraphs();
   }
 
   // ---------- requests + visit checks ----------
