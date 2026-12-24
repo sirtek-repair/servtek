@@ -743,3 +743,4 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .rec-note p { margin: 0 0 8px; font-size: 14px; line-height: 1.4; font-style: italic; }
 .recs-more summary { cursor: pointer; color: var(--soft); margin: 4px 0 10px; }
 .rec-note p { text-transform: none; }
+.rec-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

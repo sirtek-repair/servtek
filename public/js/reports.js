@@ -358,12 +358,27 @@ ${JSON.stringify(data)}
     const items = (data.items_slowest || []).filter(i => i.requests >= minJobs && i.avg_sec > 300).slice(0, 3);
     if (items.length) team.push(`Slow items: ${items.map(i => `${i.item} (${ms(i.avg_sec)}, ${i.requests}×)`).join(', ')}. Prep or batch these before service and check they're stocked.`);
     const sides = data.by_bar_side.filter(x => x.n >= minJobs && x.avg_sec != null);
-    if (sides.length === 2 && Math.abs(sides[0].avg_sec - sides[1].avg_sec) > 60) { const [f, sl] = sides.slice().sort((a, b) => a.avg_sec - b.avg_sec); team.push(`${sl.group} is slower than ${f.group}: ${ms(sl.avg_sec)} vs ${ms(f.avg_sec)}. Check its setup and staffing.`); }
+    if (sides.length === 2 && Math.abs(sides[0].avg_sec - sides[1].avg_sec) > 60) { const [f, sl] = sides.slice().sort((a, b) => a.avg_sec - b.avg_sec); const nm = g => { const t = String(g).toLowerCase(); return t[0].toUpperCase() + t.slice(1); }; team.push(`${nm(sl.group)} is slower than ${nm(f.group).toLowerCase()}: ${ms(sl.avg_sec)} vs ${ms(f.avg_sec)}. Check its setup and staffing.`); }
     if (data.totals.n >= minJobs && data.totals.nudged / data.totals.n >= 0.08) team.push(`${data.totals.nudged} requests needed a nudge (${Math.round((data.totals.nudged / data.totals.n) * 100)}%). Remind everyone to tap On My Way or Done right away.`);
     if (!team.length && data.totals.n >= minJobs) team.push(`The floor is on track: ${data.totals.on_time_pct}% on time, average ${ms(data.totals.avg_sec)}. Keep doing what you're doing.`);
     return { people, team };
   }
 
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, JOBS };
+  // Plain-text versions of the recommendations to paste into a text, email or pre-shift notes.
+  const LEVEL_TEXT = { coach: 'Needs coaching', watch: 'Watch', great: 'Doing great', ok: 'On track', few: 'Too few requests to judge' };
+  function recommendationsText(rec, { label = 'the last 7 nights', restaurant = null, people = true } = {}) {
+    const cap = t => t[0].toUpperCase() + t.slice(1);
+    const lines = [`Team recommendations${restaurant ? ` · ${restaurant}` : ''} · ${label}`, '', 'Whole team:', ...(rec.team.length ? rec.team.map(t => `• ${cap(t)}`) : ['• Nothing to flag.'])];
+    if (people) for (const p of rec.people) {
+      lines.push('', `${p.name}: ${LEVEL_TEXT[p.level]} (${p.total} jobs${p.minutes_over_target ? `, ${p.minutes_over_target} min over target` : ''})`);
+      if (p.level === 'few') continue;
+      const sect = (title, list) => { if (list.length) lines.push(`  ${title}:`, ...list.map(x => `  • ${cap(x).replace(/\.?$/, '.')}`)); };
+      sect('Why', p.points); sect('Going well', p.wins); sect('What to try', p.tips); sect('Goal for next week', p.goals);
+      if (p.pair) lines.push(`  Pair with: ${p.pair}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, JOBS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

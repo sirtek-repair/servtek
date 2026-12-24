@@ -127,6 +127,10 @@ test('team recommendations: a slow person gets coaching with numbers, a note and
   assert.ok(ace.note.includes('great work'));
   assert.equal(nw.note, null);
   assert.ok(rec.team.some(x => x.startsWith('7–9 is the slowest stretch')));
+  const teamOnly = R.recommendationsText(rec, { label: 'this week', restaurant: "Milly's", people: false });
+  assert.ok(teamOnly.startsWith("Team recommendations · Milly's · this week") && teamOnly.includes('• 7–9 is the slowest stretch') && !teamOnly.includes('Dana'));
+  const all = R.recommendationsText(rec, { label: 'this week' });
+  assert.ok(all.includes('Dana Smith: Needs coaching') && all.includes('Pair with: Ace') && all.includes('New: Too few requests to judge') && all.includes('Ace: Doing great'));
 });
 
 test('requests CSV for a night: all rows incl. cancelled, local time, intervals, formula-safe', async () => {
