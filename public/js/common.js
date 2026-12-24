@@ -142,26 +142,33 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   })();
 
-  // Version at the bottom of every page (from version.json, written on each publish); tap it for previous versions.
+  // Version at the bottom of every page, with the month and day it was published (from version.json, written on each
+  // publish), e.g. "ServTek v1.131 · Dec 24". Only the owner, signed in on the owner screen, can tap it for the update history.
   (function () {
     let info = null;
     const load = async () => { if (info) return info; try { const r = await fetch('version.json', { cache: 'no-store' }); if (r.ok) info = await r.json(); } catch {} return info; };
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const day = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
+    ServTek.versionLabel = v => (v && v.n ? `ServTek v${v.n}${day(v.at) ? ' · ' + day(v.at) : ''}` : 'ServTek');
+    const isOwner = () => document.body.classList.contains('owner-page') && !!localStorage.getItem('servtek_owner_token');
     const show = async () => {
-      const v = await load(); const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      if (!isOwner()) return;
+      let h = null; try { const r = await fetch('history.json', { cache: 'no-store' }); if (r.ok) h = (await r.json()).history; } catch {}
       const el = document.createElement('div'); el.className = 'overlay'; el.id = 'versions';
-      el.innerHTML = `<div class="overlay-box versions-box"><h2>ServTek versions</h2>
-        ${v && v.history ? `<ol class="versions">${v.history.map((h, i) => `<li class="${i === 0 ? 'current' : ''}"><b>v${esc(h.n)}</b><small>${esc(h.date)}${i === 0 ? ' · this version' : ''}</small><span>${esc(h.title)}</span></li>`).join('')}</ol>`
-          : '<p class="note">version history isn’t available here.</p>'}
+      el.innerHTML = `<div class="overlay-box versions-box"><h2>ServTek updates</h2>
+        ${h && h.length ? `<ol class="versions">${h.map((x, i) => `<li class="${i === 0 ? 'current' : ''}"><b>v${esc(x.n)}</b><small>${esc(day(x.at || x.date) || x.date)}${i === 0 ? ' · this version' : ''}</small><span>${esc(x.title)}</span></li>`).join('')}</ol>`
+          : '<p class="note">update history isn’t available here.</p>'}
         <button type="button" class="btn-plain" data-close>Close</button></div>`;
       document.body.appendChild(el);
       el.querySelector('[data-close]').onclick = () => el.remove();
     };
     const mount = async () => {
-      const f = document.createElement('button'); f.type = 'button'; f.className = 'st-version'; f.textContent = 'ServTek';
-      f.onclick = show;
+      const owner = document.body.classList.contains('owner-page');
+      const f = document.createElement(owner ? 'button' : 'div'); f.className = 'st-version'; f.textContent = 'ServTek';
+      if (owner) { f.type = 'button'; f.onclick = show; }
       const card = document.querySelector('body.login-page:not(.owner-page) > .login');
       (card || document.body).appendChild(f); // on login screens it sits inside the card, so it fits without scrolling
-      const v = await load(); f.textContent = v && v.n ? `ServTek v${v.n}` : 'ServTek';
+      f.textContent = ServTek.versionLabel(await load());
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
   })();
