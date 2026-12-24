@@ -100,7 +100,8 @@
     ServTek.me = me;
     mountSwitcher(me);
     if (me.role === 'bartender') ServTek.keepAwake();
-    else { ServTek.push.refresh(); ServTek.push.offer().catch(() => {}); }
+    else ServTek.push.refresh();
+    ServTek.setup.offer(me).catch(() => {});
     return me;
   };
 
@@ -535,6 +536,83 @@
     };
   };
 
+  // ---------- get set up: alerts + microphone ----------
+  // A card when ServTek opens (once per launch) with a Turn On button for alerts and for the microphone (voice requests),
+  // and a slim banner that stays at the top until everything is on; tapping it reopens the card. No "not now".
+  // Bartenders get no alerts, so they only see the microphone row.
+  const MIC_OK = 'servtek_mic_ok', SETUP_SEEN = 'servtek_setup_seen';
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  ServTek.mic = {
+    async state() {
+      if (!navigator.mediaDevices?.getUserMedia || !SR) return 'unsupported';
+      try { const p = await navigator.permissions?.query({ name: 'microphone' }); if (p?.state === 'denied') return 'blocked'; if (p?.state === 'granted') return 'on'; } catch {}
+      return localStorage.getItem(MIC_OK) ? 'on' : 'off';
+    },
+    async enable() {
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (e) { throw new Error(e.name === 'NotAllowedError' ? 'The microphone is blocked for ServTek. Allow it in this device’s settings (Settings → Safari → Microphone, or the ServTek app’s settings).' : 'Couldn’t turn on the microphone on this device.'); }
+      stream.getTracks().forEach(t => t.stop());
+      localStorage.setItem(MIC_OK, '1');
+      // also ask for speech recognition now (iPhone/iPad ask for it separately the first time voice is used)
+      try { const r = new SR(); r.onstart = () => { try { r.abort(); } catch {} }; r.onerror = () => {}; r.start(); } catch {}
+    },
+  };
+  ServTek.setup = {
+    async items(me) {
+      const wantAlerts = me && me.role !== 'bartender';
+      const [alerts, mic] = await Promise.all([wantAlerts ? ServTek.push.state() : 'n/a', ServTek.mic.state()]);
+      return { alerts, mic };
+    },
+    needed: st => ['off', 'homescreen', 'blocked'].includes(st.alerts) || ['off', 'blocked'].includes(st.mic),
+    async offer(me) {
+      localStorage.removeItem('servtek_push_notnow'); // the old "not now" is gone
+      const st = await this.items(me);
+      document.getElementById('push-offer')?.remove();
+      if (!this.needed(st)) return;
+      const el = document.createElement('div'); el.id = 'push-offer'; el.className = 'push-offer';
+      el.innerHTML = `<span>Be there the moment a teammate needs you. Finish setting up this device.</span>
+        <button type="button" class="btn-small gold" data-setup>Set Up</button>`;
+      document.body.prepend(el);
+      el.onclick = e => { if (e.target.closest('[data-setup]')) this.card(me); };
+      if (!sessionStorage.getItem(SETUP_SEEN)) { sessionStorage.setItem(SETUP_SEEN, '1'); this.card(me, st); }
+    },
+    async card(me, st) {
+      st = st || await this.items(me);
+      document.getElementById('setup-card')?.remove();
+      const ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'setup-card';
+      const row = (key, title, desc, state) => {
+        const right = state === 'on' ? '<span class="setup-ok">✓ on</span>'
+          : state === 'off' ? `<button type="button" class="btn-small gold" data-turn="${key}">Turn On</button>` : '';
+        const extra = {
+          blocked: key === 'alerts' ? 'blocked. turn them on in this device’s settings: Notifications → ServTek.' : 'blocked. allow it in this device’s settings: Settings → Safari → Microphone (or the ServTek app’s settings).',
+          homescreen: 'first add ServTek to your home screen: tap Share, then Add to Home Screen, and open it from there.',
+          unsupported: key === 'alerts' ? 'this browser can’t get alerts.' : 'voice isn’t available on this device. you can still type or tap.',
+        }[state];
+        return `<div class="setup-row"><div><b>${title}</b><p class="note">${extra || desc}</p></div>${right}</div>`;
+      };
+      const allOn = !this.needed(st);
+      ov.innerHTML = `<div class="overlay-box setup-box"><h2>get set up for your team</h2>
+        <p class="note">when the floor moves together, tables turn faster, guests are looked after and everyone does better. ${st.alerts !== 'n/a' ? 'two quick steps' : 'one quick step'}:</p>
+        ${st.alerts !== 'n/a' ? row('alerts', 'alerts', 'know the moment a teammate needs you, even with ServTek closed.', st.alerts) : ''}
+        ${row('mic', 'microphone', 'say your requests instead of typing them. tap the mic, talk, done.', st.mic)}
+        <button type="button" class="${allOn ? 'btn-primary' : 'btn-plain'}" data-act="close">${allOn ? 'all set — let’s go' : 'close'}</button></div>`;
+      document.body.appendChild(ov);
+      ov.onclick = async e => {
+        if (e.target.closest('[data-act="close"]') || e.target === ov) { ov.remove(); return; }
+        const b = e.target.closest('[data-turn]'); if (!b) return;
+        b.disabled = true;
+        try {
+          if (b.dataset.turn === 'alerts') await ServTek.push.enable(); else await ServTek.mic.enable();
+          flashMsg('ok', b.dataset.turn === 'alerts' ? 'alerts are on. thanks for having your team’s back!' : 'microphone is on. tap the mic on any request to talk it in.', null, 3000);
+        } catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
+        const now = await this.items(me);
+        await this.card(me, now);
+        if (!this.needed(now)) document.getElementById('push-offer')?.remove();
+      };
+    },
+  };
+
   // ---------- phone alerts (push notifications) ----------
   // Runner, host, busser and manager phones can turn on alerts: a notification when something needs them, even with
   // ServTek closed or the phone locked. Bartenders don't get them: the bar iPad stays on screen (keepAwake below).
@@ -596,25 +674,8 @@
         if (sub) await ServTek.rpc('st_push_subscribe', subJson(sub));
       } catch {}
     },
-    // A small bar at the top inviting staff to turn alerts on (or, on iPhone in Safari, to add to the home screen).
-    async offer() {
-      localStorage.removeItem(PUSH_DISMISS); // there's no "not now" any more: the banner stays until alerts are on
-      if (document.getElementById('push-offer')) return;
-      const st = await ServTek.push.state();
-      if (st !== 'off' && st !== 'homescreen') return;
-      const el = document.createElement('div'); el.id = 'push-offer'; el.className = 'push-offer';
-      el.innerHTML = st === 'homescreen'
-        ? `<span>Be there the moment a teammate needs you: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ServTek from there to turn on alerts.</span>`
-        : `<span>Be there the moment a teammate needs you. Turn on alerts for this device.</span>
-           <button type="button" class="btn-small gold" data-on>Turn On Alerts</button>`;
-      document.body.prepend(el);
-      el.onclick = async e => {
-        if (e.target.closest('[data-on]')) {
-          try { await ServTek.push.enable(); el.remove(); flashMsg('ok', 'alerts are on for this device. thanks for having your team’s back!', null, 3500); }
-          catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
-        }
-      };
-    },
+    // (the old alerts-only banner is now ServTek.setup: alerts + microphone)
+    async offer() { return ServTek.setup.offer(ServTek.me); },
     // The "phone alerts" part of the settings card.
     async mount(box) {
       const draw = async () => {
@@ -630,7 +691,7 @@
       box.onclick = async e => {
         const a = e.target.closest('[data-p]')?.dataset.p; if (!a) return;
         try {
-          if (a === 'on') { await ServTek.push.enable(); flashMsg('ok', 'alerts are on for this device. thanks for having your team’s back!', null, 3500); }
+          if (a === 'on') { await ServTek.push.enable(); flashMsg('ok', 'alerts are on for this device. thanks for having your team’s back!', null, 3500); ServTek.setup.offer(ServTek.me).catch(() => {}); }
           else if (a === 'off') await ServTek.push.disable();
           else if (a === 'test') { await ServTek.push.test(); flashMsg('ok', 'test sent. it can take a few seconds.', null, 3000); }
         } catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
