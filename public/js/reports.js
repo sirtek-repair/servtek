@@ -360,8 +360,16 @@ ${JSON.stringify(data)}
     const sides = data.by_bar_side.filter(x => x.n >= minJobs && x.avg_sec != null);
     if (sides.length === 2 && Math.abs(sides[0].avg_sec - sides[1].avg_sec) > 60) { const [f, sl] = sides.slice().sort((a, b) => a.avg_sec - b.avg_sec); const nm = g => { const t = String(g).toLowerCase(); return t[0].toUpperCase() + t.slice(1); }; team.push(`${nm(sl.group)} is slower than ${nm(f.group).toLowerCase()}: ${ms(sl.avg_sec)} vs ${ms(f.avg_sec)}. Check its setup and staffing.`); }
     if (data.totals.n >= minJobs && data.totals.nudged / data.totals.n >= 0.08) team.push(`${data.totals.nudged} requests needed a nudge (${Math.round((data.totals.nudged / data.totals.n) * 100)}%). Remind everyone to tap On My Way or Done right away.`);
+    // the same points written to the staff, for the team group chat (no one is singled out for coaching)
+    const chat = [];
+    if (slowBlock && (slowBlock.on_time_pct ?? 100) < 85) chat.push(`${slowBlock.group} is where we slow down most (${slowBlock.on_time_pct}% on time). Let's be set up and stocked before it starts.`);
+    const CHATJOB = { bartender: 'Drinks for the floor', busser: 'Bar supplies', host: 'Runner requests', run: 'Host errands', runner: 'Runner requests' };
+    for (const j of jobsSlow.slice(0, 2)) { const k = KEY_OF[j.group]; chat.push(`${CHATJOB[k] || j.group}: ${j.on_time_pct}% done within 5 minutes. ${TIPS[k] ? TIPS[k][0].toUpperCase() + TIPS[k].slice(1) + '.' : ''}`); }
+    if (items.length) chat.push(`${items.map(i => i.item).join(', ')} ${items.length > 1 ? 'take' : 'takes'} the longest. Prep or batch ${items.length > 1 ? 'them' : 'it'} before service.`);
+    if (team.some(t => / is slower than /.test(t))) { const t = team.find(x => / is slower than /.test(x)); chat.push(t.replace(' Check its setup and staffing.', ' Let\'s look at how that side is set up.')); }
+    if (data.totals.n >= minJobs && data.totals.nudged / data.totals.n >= 0.08) chat.push(`${data.totals.nudged} requests needed a nudge. Tap On My Way or Done as soon as you act so nobody has to chase.`);
     if (!team.length && data.totals.n >= minJobs) team.push(`The floor is on track: ${data.totals.on_time_pct}% on time, average ${ms(data.totals.avg_sec)}. Keep doing what you're doing.`);
-    return { people, team };
+    return { people, team, chat, summary: { n: data.totals.n, on_time_pct: data.totals.on_time_pct, avg_sec: data.totals.avg_sec } };
   }
 
   // Plain-text versions of the recommendations to paste into a text, email or pre-shift notes.
@@ -379,6 +387,18 @@ ${JSON.stringify(data)}
     return lines.join('\n') + '\n';
   }
 
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, JOBS };
+  // A message for the staff group chat: how the week went, shout-outs, what to focus on. Never names anyone who needs coaching.
+  function teamMessage(rec, { label = 'the last 7 nights', restaurant = null } = {}) {
+    const stars = rec.people.filter(p => p.level === 'great').map(p => p.name);
+    const sm = rec.summary || {};
+    const lines = [`Hi team! Here's how ${label} went${restaurant ? ` at ${restaurant}` : ''}:`];
+    if (sm.n) lines.push(`• ${sm.n} requests, ${sm.on_time_pct}% done within 5 minutes, ${ms(sm.avg_sec)} on average.`);
+    if (stars.length) lines.push('', `Shout-out to ${stars.length > 1 ? stars.slice(0, -1).join(', ') + ' and ' + stars[stars.length - 1] : stars[0]} for keeping everything on time. Great work!`);
+    lines.push('', rec.chat?.length ? 'What to focus on this week:' : 'Everything was on track. Keep it up!', ...(rec.chat || []).map(t => `• ${t}`));
+    lines.push('', 'Thanks for everything you do!');
+    return lines.join('\n') + '\n';
+  }
+
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, teamMessage, JOBS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

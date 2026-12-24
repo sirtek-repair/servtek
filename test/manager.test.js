@@ -127,6 +127,9 @@ test('team recommendations: a slow person gets coaching with numbers, a note and
   assert.ok(ace.note.includes('great work'));
   assert.equal(nw.note, null);
   assert.ok(rec.team.some(x => x.startsWith('7–9 is the slowest stretch')));
+  const msg = R.teamMessage(rec, { label: 'last week' });
+  assert.ok(msg.startsWith("Hi team! Here's how last week went") && msg.includes('Shout-out to Ace') && msg.includes('7–9 is where we slow down most'));
+  assert.ok(!msg.includes('Dana') && !msg.includes('New'), 'nobody needing coaching is named in the group chat');
   const teamOnly = R.recommendationsText(rec, { label: 'this week', restaurant: "Milly's", people: false });
   assert.ok(teamOnly.startsWith("Team recommendations · Milly's · this week") && teamOnly.includes('• 7–9 is the slowest stretch') && !teamOnly.includes('Dana'));
   const all = R.recommendationsText(rec, { label: 'this week' });
