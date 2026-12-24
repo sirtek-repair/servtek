@@ -1,6 +1,6 @@
 # ServTek
 
-**ServTek by SiR Tek.** Staff-only floor-service app. No guest screens and no guest data. Request flows:
+**ServTek.** Staff-only floor-service app. No guest screens and no guest data. Request flows:
 
 - **Busser → bartender:** the busser picks WINDOW SIDE or BATHROOM SIDE and types or speaks the drink; it shows on that side's bar iPad.
 - **Bartender → busser:** the bartender taps supplies (ice, oranges, Prosecco, …) with **+ / −** counts, or types/speaks something else; it shows on the busser's screen, labeled by side.
