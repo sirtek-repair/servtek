@@ -177,9 +177,9 @@
     slot.innerHTML = `<button type="button" class="wifi-btn" aria-label="share wi-fi with a guest">wi-fi</button>`
       + (multi ? `<button type="button" class="dash-btn">${ServTek.esc(ServTek.DASH_LABEL[me.role] || 'dashboards')} ▾</button>` : '');
     slot.querySelector('.wifi-btn').onclick = () => ServTek.openWifi(me);
-    // the dashboards button names the screen, so the title next to ServTek is only for single-dashboard staff
+    // the dashboards button names the screen, so the title next to ServTek is only for single-dashboard staff (and the bar's side)
     const title = document.querySelector('.topbar .page-title');
-    if (title) title.classList.toggle('hidden', multi);
+    if (title) title.classList.toggle('hidden', multi && me.role !== 'bartender'); // the bar always names its side, even for managers
     if (me.demo && !document.querySelector('.demo-tag')) {
       document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span>');
     }
@@ -512,15 +512,22 @@
 
   // ---------- the restaurant's floor ----------
   let lastConfig = null;
-  // Fruit: grouped under one "Fruit" button on the bar. Limes and Lemons are always offered, next to the other fruit.
+  // Bar supplies can sit in categories: stored as "Fruit: Limes" (category: item). A category shows on the bar as one
+  // button that opens to its items. Lists saved before categories existed: fruit goes under Fruit, with Limes and Lemons.
   ServTek.isFruit = name => /^(oranges?|limes?|lemons?|grapefruits?|cherry|cherries|pineapples?|strawberr(y|ies)|blackberr(y|ies)|raspberr(y|ies)|blueberr(y|ies)|apples?|peaches|peach|watermelons?|passion ?fruits?|blood oranges?)$/i.test(String(name).trim());
-  ServTek.withFruit = list => {
-    const out = list.slice(), has = re => out.some(n => re.test(n));
-    const add = n => { const i = out.map(ServTek.isFruit).lastIndexOf(true); out.splice(i < 0 ? out.length : i + 1, 0, n); };
-    if (!has(/^limes?$/i)) add('Limes');
-    if (!has(/^lemons?$/i)) add('Lemons');
-    return out;
+  ServTek.parseSupplies = list => {
+    const raw = (list || []).map(x => String(typeof x === 'string' ? x : (x && x.name) || '').trim()).filter(Boolean);
+    const items = raw.map(x => { const m = x.match(/^([^:]{1,30}):\s*(.+)$/); return m ? { name: m[2].trim(), group: m[1].trim() } : { name: x, group: null }; });
+    if (!items.some(i => i.group)) { // before categories: group the fruit, and make sure limes and lemons are offered
+      items.forEach(i => { if (ServTek.isFruit(i.name)) i.group = 'Fruit'; });
+      const add = n => { const k = items.map(i => i.group === 'Fruit').lastIndexOf(true); items.splice(k < 0 ? items.length : k + 1, 0, { name: n, group: 'Fruit' }); };
+      if (!items.some(i => /^limes?$/i.test(i.name))) add('Limes');
+      if (!items.some(i => /^lemons?$/i.test(i.name))) add('Lemons');
+    }
+    const seen = new Set();
+    return items.filter(i => { const k = i.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   };
+  ServTek.supplyString = i => (i.group ? `${i.group}: ${i.name}` : i.name);
   ServTek.normalizeFloor = function (c, d) {
     if (!c.sides || !Array.isArray(c.sections) || !Object.keys(c.sides).length) throw new Error('the floor has no bar sides or sections yet');
     return {
@@ -528,7 +535,8 @@
       sides: Object.fromEntries(Object.entries(c.sides).map(([id, s]) => [id, { label: s.label, header: s.header || s.label }])),
       sections: c.sections.map(s => ({ id: s.id, label: s.label, seats: s.seats || '', side: s.side,
         seat_list: Array.isArray(s.seat_list) ? s.seat_list.map(String) : [] })),
-      supplies: ServTek.withFruit((c.supplies || []).map(x => (typeof x === 'string' ? x : x.name)).filter(Boolean)),
+      supplies: ServTek.parseSupplies(c.supplies).map(i => i.name),
+      supplyGroups: Object.fromEntries(ServTek.parseSupplies(c.supplies).filter(i => i.group).map(i => [i.name, i.group])),
       drinks: (d.drinks || []).map(x => ({ name: x.name, quick: !!x.quick, aliases: x.aliases || [] })),
       timezone: c.timezone || 'America/New_York',
       hour_blocks: c.hour_blocks || [],

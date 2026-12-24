@@ -66,8 +66,19 @@
         <button type="button" class="btn-small" id="add-sec" ${dis}>+ add section</button>
 
         <h2 class="sec">bartender supplies</h2>
-        <p class="note">the buttons on the bartender's "need from busser" panel, one per line, in order.</p>
-        <textarea id="floor-supplies" rows="6" ${dis}>${esc(F.supplies.join('\n'))}</textarea>
+        <p class="note">the buttons on the bartender's "need from busser" panel, in order. items in a category (like fruit) share one button on the bar that opens to show them.</p>
+        <div class="sup-block" data-g="">
+          <div class="sup-head"><b>no category</b></div>
+          ${supRows(null)}
+          <button type="button" class="btn-small" data-add-item="" ${dis}>+ add item</button>
+        </div>
+        ${F.groups.map((g, gi) => `<div class="sup-block" data-gi="${gi}">
+          <div class="sup-head"><input data-group-name="${gi}" value="${esc(g)}" placeholder="category name, e.g. fruit" maxlength="30" ${dis}>
+            <button type="button" class="btn-small" data-del-group="${gi}" ${dis} aria-label="delete category">delete category</button></div>
+          ${supRows(gi)}
+          <button type="button" class="btn-small" data-add-item="${gi}" ${dis}>+ add item to ${esc(g || 'this category')}</button>
+        </div>`).join('')}
+        <button type="button" class="btn-small" id="add-group" ${dis}>+ add category</button>
 
         <h2 class="sec">time</h2>
         <div class="floor-row">
@@ -79,6 +90,11 @@
         ${readOnly ? '<p class="note">the demo can’t change the floor.</p>' : '<button type="button" class="btn-primary" id="floor-save">save floor</button>'}`;
     }
 
+    // One row per supply in a category (gi) or with no category (null).
+    function supRows(gi) {
+      return F.items.map((it, i) => (it.gi === gi ? `<div class="sup-row"><input data-item="${i}" value="${esc(it.name)}" placeholder="item, e.g. limes" maxlength="38" ${readOnly ? 'disabled' : ''}>
+        <button type="button" class="btn-small" data-del-item="${i}" ${readOnly ? 'disabled' : ''} aria-label="remove">✕</button></div>` : '')).join('');
+    }
     // Copies what is typed into F (so adding / removing rows keeps unsaved edits).
     function collect() {
       el.querySelectorAll('[data-side-label]').forEach(i => { F.sides[i.dataset.sideLabel].label = i.value; F.sides[i.dataset.sideLabel].header = i.value; });
@@ -89,18 +105,31 @@
         s.seat_list = parseSeats(c.querySelector('[data-f=seats]').value);
         s.seats = seatsText(s.seat_list);
       });
-      F.supplies = q('#floor-supplies').value.split('\n').map(x => x.trim()).filter(Boolean);
+      el.querySelectorAll('[data-group-name]').forEach(i => { F.groups[+i.dataset.groupName] = i.value; });
+      el.querySelectorAll('[data-item]').forEach(i => { F.items[+i.dataset.item].name = i.value; });
       F.timezone = q('#floor-tz').value;
       F.night_rollover_hour = +q('#floor-roll').value;
     }
 
+    // Supplies as stored: "Item" or "Category: Item", loose items first, then each category in order.
+    function suppliesOut() {
+      const out = F.items.filter(i => i.gi === null).map(i => i.name.trim()).filter(Boolean);
+      F.groups.forEach((g, gi) => F.items.filter(i => i.gi === gi).forEach(i => {
+        const n = i.name.trim(); if (n) out.push(g.trim() ? ServTek.supplyString({ group: g.trim().replace(/:/g, ''), name: n }) : n);
+      }));
+      return out;
+    }
     async function save() {
       collect();
       q('#floor-error').textContent = '';
+      { const names = suppliesOut().map(x => x.replace(/^[^:]*:\s*/, '').toLowerCase());
+        const dup = names.find((n, i) => names.indexOf(n) !== i);
+        if (dup) { q('#floor-error').textContent = `“${dup}” is listed twice. each supply needs its own name.`; return; }
+        if (F.groups.some((g, gi) => !g.trim() && F.items.some(i => i.gi === gi && i.name.trim()))) { q('#floor-error').textContent = 'give each category a name.'; return; } }
       const floor = {
         sides: Object.fromEntries(Object.entries(F.sides).map(([id, s]) => [id, { label: s.label.trim().toUpperCase(), header: s.label.trim() }])),
         sections: F.sections.map(s => ({ id: s.id, label: s.label.trim().toUpperCase(), side: s.side, seats: s.seats, seat_list: s.seat_list })),
-        supplies: F.supplies, timezone: F.timezone, night_rollover_hour: F.night_rollover_hour, hour_blocks: F.hour_blocks,
+        supplies: suppliesOut(), timezone: F.timezone, night_rollover_hour: F.night_rollover_hour, hour_blocks: F.hour_blocks,
       };
       try {
         const saved = await opts.save(floor);
@@ -114,7 +143,11 @@
     const edit = c => ({
       sides: Object.fromEntries(Object.entries(c.sides || {}).map(([id, s]) => [id, { label: s.label || '', header: s.header || s.label || '' }])),
       sections: (c.sections || []).map(s => ({ ...s, seat_list: (s.seat_list || []).map(String) })),
-      supplies: (c.supplies || []).map(x => (typeof x === 'string' ? x : x.name)),
+      ...(() => { // supplies → categories (in first-seen order) and items pointing at them
+        const parsed = ServTek.parseSupplies(c.supplies), groups = [];
+        parsed.forEach(i => { if (i.group && !groups.includes(i.group)) groups.push(i.group); });
+        return { groups, items: parsed.map(i => ({ name: i.name, gi: i.group ? groups.indexOf(i.group) : null })) };
+      })(),
       timezone: c.timezone || 'America/New_York',
       night_rollover_hour: c.night_rollover_hour ?? 5,
       hour_blocks: c.hour_blocks || [],
@@ -132,6 +165,13 @@
       } else if (t.id === 'add-sec') {
         F.sections.push({ id: slug(`section ${F.sections.length + 1}`, F.sections.map(s => s.id)), label: '', side: Object.keys(F.sides)[0], seats: '', seat_list: [] });
       } else if (t.dataset.delSec) F.sections.splice(+t.dataset.delSec, 1);
+      else if (t.dataset.addItem !== undefined) F.items.push({ name: '', gi: t.dataset.addItem === '' ? null : +t.dataset.addItem });
+      else if (t.dataset.delItem) F.items.splice(+t.dataset.delItem, 1);
+      else if (t.id === 'add-group') F.groups.push('');
+      else if (t.dataset.delGroup) { // its items move to no category
+        const gi = +t.dataset.delGroup; F.groups.splice(gi, 1);
+        F.items.forEach(i => { if (i.gi === gi) i.gi = null; else if (i.gi > gi) i.gi -= 1; });
+      }
       else if (t.dataset.up) { const i = +t.dataset.up; [F.sections[i - 1], F.sections[i]] = [F.sections[i], F.sections[i - 1]]; }
       else return;
       render();

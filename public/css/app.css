@@ -586,9 +586,9 @@ body.bar #queue .req.covering:not(.late) { border: 2px dashed #0c0c0e; }
 body.bar #queue .req:not(.late) .tag.cover, body.bar #queue .req:not(.late) .tag.nudge, body.bar #queue .req:not(.late) .tag.edited { background: #0c0c0e; color: var(--accent); border-color: #0c0c0e; }
 body.bar #queue .req.nudged:not(.late) { box-shadow: 0 0 0 3px #fff; }
 
-/* bar: Fruit opens to show each fruit (full width under the Fruit button) */
-.supply.fruit-toggle.open { border-color: var(--slate); }
-.fruit-list { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 8px; border: 1px solid var(--slate); border-radius: var(--radius); background: var(--slate-tint); }
+/* bar: a category (e.g. Fruit) opens to show its items (full width under its button) */
+.supply.group-toggle.open { border-color: var(--slate); }
+.group-list { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 8px; border: 1px solid var(--slate); border-radius: var(--radius); background: var(--slate-tint); }
 
 /* Edge to edge on every device, upright or sideways: the background and top bar run under the status bar, notch and
    home bar (status bar is translucent); only the content is kept clear of them. */
@@ -611,3 +611,11 @@ body.login-page:not(.owner-page) > .login { margin: 0; width: 100%; flex: none; 
   body.login-page:not(.owner-page) > .login > #side-pick { grid-column: 2; grid-row: 1 / span 30; }
   body.login-page:not(.owner-page) .login-foot { margin-top: 18px; }
 }
+
+/* floor editor: supplies in categories */
+.sup-block { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; margin: 8px 0; background: var(--surface); }
+.sup-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.sup-head b { color: var(--soft); font-size: 12px; letter-spacing: .06em; }
+.sup-head input { flex: 1; font-weight: 600; }
+.sup-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.sup-row input { flex: 1; }
