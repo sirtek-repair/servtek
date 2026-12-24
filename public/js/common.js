@@ -540,7 +540,9 @@
   // A card when a floor screen opens with a Turn On button for alerts and for the microphone (voice requests). It can't be
   // closed: it stays until both are on. Bartenders get no alerts, so they only see the microphone row. Devices that can't
   // do one of them ('unsupported') aren't held up; the demo isn't asked.
-  const MIC_OK = 'servtek_mic_ok';
+  const MIC_OK = 'servtek_mic_ok', SETUP_SKIP = 'servtek_setup_skip';
+  // a desktop or laptop computer: no touch screen, not a phone or tablet (iPads report as Macs with touch)
+  const isDesktop = () => !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1) && matchMedia('(pointer: fine)').matches;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   ServTek.mic = {
     async state() {
@@ -569,6 +571,7 @@
     async offer(me) {
       localStorage.removeItem('servtek_push_notnow'); document.getElementById('push-offer')?.remove(); // old banner
       if (!me || me.demo) return; // people trying the demo aren't made to grant anything
+      if (isDesktop() && localStorage.getItem(SETUP_SKIP)) return; // skipped on this computer
       const st = await this.items(me);
       if (this.needed(st)) this.card(me, st);
     },
@@ -593,8 +596,10 @@
       ov.innerHTML = `<div class="overlay-box setup-box"><h2>get set up for your team</h2>
         <p class="note">when the floor moves together, tables turn faster, guests are looked after and everyone does better. ${two ? 'turn both on to start your shift:' : 'turn it on to start your shift:'}</p>
         ${two ? row('alerts', 'alerts', 'know the moment a teammate needs you, even with ServTek closed.', st.alerts) : ''}
-        ${row('mic', 'microphone', 'say your requests instead of typing them. tap the mic, talk, done.', st.mic)}</div>`;
+        ${row('mic', 'microphone', 'say your requests instead of typing them. tap the mic, talk, done.', st.mic)}
+        ${isDesktop() ? '<button type="button" class="btn-plain setup-skip" data-skip>Skip on this computer</button><p class="note setup-skip-note">you can turn alerts on later in settings.</p>' : ''}</div>`;
       ov.onclick = async e => {
+        if (e.target.closest('[data-skip]')) { localStorage.setItem(SETUP_SKIP, '1'); ov.remove(); return; }
         if (e.target.closest('[data-recheck]')) { await this.card(me); return; }
         const b = e.target.closest('[data-turn]'); if (!b) return;
         b.disabled = true;

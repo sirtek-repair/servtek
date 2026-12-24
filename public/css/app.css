@@ -761,4 +761,5 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .setup-row .note { margin: 2px 0 0; }
 .setup-row .btn-small { flex: 0 0 auto; }
 .setup-ok { color: var(--slate); font-weight: 700; white-space: nowrap; }
-.setup-box > button:last-child { margin-top: 14px; width: 100%; }
+.setup-skip { margin-top: 14px; width: 100%; }
+.setup-skip-note { text-align: center; margin: 6px 0 0; }
