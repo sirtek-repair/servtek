@@ -679,7 +679,7 @@
     }
     if (/drink/.test(t)) return 'drink';
     if (/food|dish|entree|appetizer/.test(t)) return 'food';
-    if (/check|bill/.test(t)) return 'check';
+    if (/check|bill/.test(t)) return screen === 'host' ? 'other' : 'check'; // runner errands have no check type
     if (/napkin/.test(t)) return 'napkins';
     if (/utensil|silverware|fork|knife|knives|spoon|cutlery/.test(t)) return 'utensils';
     return 'other';

@@ -1,5 +1,5 @@
-// Manager "send" tab: send to the bartender (side + drink), the busser (side + supplies) or the host
-// (section + seat + request) without switching dashboards. Every send is recorded under the manager's name.
+// Manager "send" tab: send to the bartender (side + drink), the busser (side + supplies), the host
+// (section + seat + request) or a runner (bring something: to the host stand, or a section / seat if picked) without switching dashboards. Every send is recorded under the manager's name.
 (function () {
   const $ = id => document.getElementById(id);
   const esc = ServTek.esc;
@@ -19,11 +19,14 @@
     $('send-side-wrap').classList.toggle('hidden', !needSide);
     $('send-sides').innerHTML = Object.entries(c.sides).map(([id, s]) =>
       `<button type="button" data-mside="${esc(id)}" class="${id === S.side ? 'selected' : ''}">${esc(s.label)}</button>`).join('');
-    $('send-host-wrap').classList.toggle('hidden', S.dest !== 'host');
+    $('send-host-wrap').classList.toggle('hidden', S.dest !== 'host' && S.dest !== 'run');
+    $('send-run-wrap').classList.toggle('hidden', S.dest !== 'run');
+    $('send-sec-label').textContent = S.dest === 'run' ? 'section (optional — leave blank for the host stand)' : 'section';
+    if (S.dest === 'run') ServTek.renderButtons($('send-run-presets'), c.hostButtons, 'host');
     $('send-sections').innerHTML = c.sections.map(s =>
       `<button type="button" data-msec="${esc(s.id)}" class="${s.id === S.section ? 'selected' : ''}">${esc(s.label)}<small>${esc(s.seats)}</small></button>`).join('');
     const seats = sec()?.seat_list || [];
-    $('send-seat-wrap').classList.toggle('hidden', S.dest !== 'host' || !seats.length);
+    $('send-seat-wrap').classList.toggle('hidden', (S.dest !== 'host' && S.dest !== 'run') || !seats.length);
     $('send-seats').innerHTML = seats.map(x => `<button type="button" data-mseat="${esc(x)}" class="${x === S.seat ? 'selected' : ''}">${esc(x)}</button>`).join('');
     $('send-supplies-wrap').classList.toggle('hidden', S.dest !== 'busser');
     $('send-supply-grid').innerHTML = c.supplies.map(n => {
@@ -33,9 +36,9 @@
     $('send-text-wrap').classList.toggle('hidden', !S.dest);
     $('send-qty-row').classList.toggle('hidden', S.dest !== 'busser');
     $('send-other-qty').innerHTML = stepper('__other', S.otherQty, 1);
-    $('send-text-label').textContent = S.dest === 'bartender' ? 'drink' : S.dest === 'busser' ? 'something else?' : 'request';
+    $('send-text-label').textContent = S.dest === 'bartender' ? 'drink' : S.dest === 'busser' ? 'something else?' : S.dest === 'run' ? 'what to bring' : 'request';
     compose.setDrinks(S.dest === 'bartender' ? c.drinks : null);
-    const to = { bartender: 'Send To Bartender!', busser: 'Send To Busser!', host: 'Send To Host!' }[S.dest] || 'Send!';
+    const to = { bartender: 'Send To Bartender!', busser: 'Send To Busser!', host: 'Send To Host!', run: 'Send To Runner!' }[S.dest] || 'Send!';
     $('msend').disabled = !connected() || S.sending;
     $('msend').textContent = S.sending ? 'sending…' : connected() ? to : 'not connected — can’t send';
   }
@@ -44,7 +47,17 @@
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.dest) { if (S.dest !== t.dataset.dest) Object.assign(S, { dest: t.dataset.dest, side: null, section: null, seat: null, counts: {}, otherQty: 1 }); }
     else if (t.dataset.mside) S.side = t.dataset.mside;
-    else if (t.dataset.msec) { if (S.section !== t.dataset.msec) S.seat = null; S.section = t.dataset.msec; }
+    else if (t.dataset.msec) {
+      if (S.dest === 'run' && S.section === t.dataset.msec) { S.section = null; S.seat = null; } // optional for a runner: tap again to clear
+      else { if (S.section !== t.dataset.msec) S.seat = null; S.section = t.dataset.msec; }
+    }
+    else if (t.dataset.fill) { // runner quick hit: each tap adds one ("Salt x2, Boxes")
+      compose.stop();
+      const m = new Map(); ($('msend-text').value || '').split(',').map(x => x.trim()).filter(Boolean).forEach(x => { const k = x.match(/^(.*?)(?: x(\d+))?$/); m.set(k[1], +(k[2] || 1)); });
+      m.set(t.dataset.fill, Math.min(20, (m.get(t.dataset.fill) || 0) + 1));
+      $('msend-text').value = [...m].map(([f, n]) => (n > 1 ? `${f} x${n}` : f)).join(', ');
+      return;
+    }
     else if (t.dataset.mseat) S.seat = t.dataset.mseat;
     else if (t.dataset.mstep) {
       const d = Number(t.dataset.d);
@@ -84,6 +97,13 @@
       if (!items.length) return flash('tap + on what’s needed, or type / dictate it.', 'info', 2500);
       run('st_create_supplies', { p_items: items, p_client_key: ServTek.newKey(), p_side: null, p_transcript_raw: text ? compose.transcript() : null },
         `${items.map(i => `${i.quantity} × ${esc(i.item_text)}`).join(', ')} → busser`);
+    } else if (S.dest === 'run') {
+      if (!text) return flash('type, dictate or tap what the runner should bring.', 'info', 2500);
+      const where = ServTek.where({ target_role: 'run', section: S.section, section_label: sec()?.label, seat: S.seat });
+      const kinds = new Set(text.split(',').map(x => ServTek.buttonType(x.replace(/ x\d+$/, '').trim(), 'host')));
+      const type = kinds.size === 1 ? [...kinds][0] : 'other'; // one kind of thing → its type; a mix → other
+      run('st_create_request', { p_target: 'run', p_section: S.section, p_seat: S.seat, p_side: null, p_item_type: type, p_item_text: text,
+        p_quantity: 1, p_transcript_raw: compose.transcript(), p_client_key: ServTek.newKey() }, `${esc(text)} → runner · ${esc(where)}`);
     } else {
       if (!S.section) return flash('pick a section first.', 'info', 2500);
       if ((sec().seat_list || []).length && !S.seat) return flash('pick the table / seat first.', 'info', 2500);

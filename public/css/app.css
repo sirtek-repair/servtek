@@ -670,3 +670,5 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
 #st-splash .sw-label { position: relative; font-family: Georgia, 'Times New Roman', serif; font-size: 22px; color: var(--text); letter-spacing: .02em; text-transform: lowercase; }
 #st-splash.sw-in .sw-label { animation: st-fade-in .3s .05s cubic-bezier(.4, 0, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { #st-splash.sw-in, #st-splash.sw-in svg, #st-splash.sw-in .sw-label { animation: none; } }
+
+#send-run-presets .tap small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; } /* "side plates" with "large" under it */
