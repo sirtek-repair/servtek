@@ -721,3 +721,25 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
   .ch-label b { flex: none; max-width: 60%; }
   .ch-label small { min-width: 0; }
 }
+
+/* report: team recommendations */
+.recs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; margin-bottom: 12px; }
+.rec { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
+.rec-coach { border-left-color: var(--red); }
+.rec-watch { border-left-color: var(--accent); }
+.rec-great { border-left-color: var(--slate); }
+.rec-team { border-left-color: var(--slate); margin-bottom: 12px; }
+.rec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.rec-head b { font-size: 16px; text-transform: none; }
+.rec-head small { color: var(--muted); font-size: 12px; }
+.rec-badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; background: var(--surface2); color: var(--soft); }
+.rec-coach .rec-badge { background: rgba(239, 68, 68, .16); color: #fca5a5; }
+.rec-watch .rec-badge { background: rgba(163, 130, 63, .2); color: var(--accent); }
+.rec-great .rec-badge { background: var(--slate-tint); color: var(--slate); }
+.rec-k { margin: 10px 0 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.rec ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.4; }
+.rec li { margin: 2px 0; }
+.rec-note { margin-top: 12px; background: var(--surface2); border-radius: 10px; padding: 10px 12px; }
+.rec-note p { margin: 0 0 8px; font-size: 14px; line-height: 1.4; font-style: italic; }
+.recs-more summary { cursor: pointer; color: var(--soft); margin: 4px 0 10px; }
+.rec-note p { text-transform: none; }

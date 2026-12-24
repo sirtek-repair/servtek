@@ -213,7 +213,34 @@
       [box.querySelector('[data-g="ontime"]'), data.nights.map(n => ({ x: shortNight(n), y: byNight[n]?.on_time_pct ?? null, n: byNight[n]?.n, bad: (byNight[n]?.on_time_pct ?? 100) < 80 })), { min: 0, max: 100, target: 80, targetLabel: '80%', fmt: v => `${Math.round(v)}%`, label: '% on time by night' }],
     ];
     graphLines.forEach(([el, pts, o]) => el && C.line(el, pts, o));
+    renderRecs(ServTekReports.recommendations(data));
   }
+  // Team recommendations (same 7 nights): per person status, why, what to try, goal, who to pair with, a note to send.
+  const LEVELS = { coach: 'needs coaching', watch: 'watch', great: 'doing great', ok: 'on track', few: 'too few to judge' };
+  function renderRecs(rec) {
+    const box = $('recs'); if (!box) return;
+    const li = list => list.map(x => `<li>${esc(x)}</li>`).join('');
+    const person = p => `<div class="rec rec-${p.level}">
+        <div class="rec-head"><b>${esc(p.name)}</b><span class="rec-badge">${LEVELS[p.level]}</span><small>${p.total} jobs${p.minutes_over_target ? ` · ${p.minutes_over_target} min over target` : ''}</small></div>
+        ${p.level === 'few' ? '<p class="note">fewer than 5 timed jobs in these nights, so there isn’t enough to go on yet.</p>' : ''}
+        ${p.points.length ? `<p class="rec-k">why</p><ul>${li(p.points)}</ul>` : ''}
+        ${p.wins.length && p.level !== 'few' ? `<p class="rec-k">going well</p><ul>${li(p.wins)}</ul>` : ''}
+        ${p.tips.length ? `<p class="rec-k">what to try</p><ul>${li(p.tips.map(t => t[0].toUpperCase() + t.slice(1) + '.'))}</ul>` : ''}
+        ${p.goals.length ? `<p class="rec-k">goal for next week</p><ul>${li(p.goals.map(g => g[0].toUpperCase() + g.slice(1) + '.'))}</ul>` : ''}
+        ${p.pair ? `<p class="rec-k">pair with</p><ul><li>${esc(p.pair)}</li></ul>` : ''}
+        ${p.note ? `<div class="rec-note"><p>${esc(p.note)}</p><button type="button" class="btn-small slate" data-rec-copy="${esc(p.note)}">Copy note</button></div>` : ''}
+      </div>`;
+    const main = rec.people.filter(p => p.level !== 'ok' && p.level !== 'few'), rest = rec.people.filter(p => p.level === 'ok' || p.level === 'few');
+    box.innerHTML = `<h2 class="sec">team recommendations · last 7 nights</h2>
+      <p class="note">worked out from every timed job: who needs coaching and why, what to try, a goal, and a kind note you can copy and text them or bring up at pre-shift. based on numbers only, so use your judgment too (a tough section or a new hire can explain a slow week).</p>
+      ${rec.team.length ? `<div class="rec rec-team"><div class="rec-head"><b>the whole team</b></div><ul>${li(rec.team)}</ul></div>` : ''}
+      <div class="recs-grid">${main.map(person).join('') || '<p class="note">nobody needs coaching right now.</p>'}</div>
+      ${rest.length ? `<details class="recs-more"><summary>${rest.length} more on track or too few to judge</summary><div class="recs-grid">${rest.map(person).join('')}</div></details>` : ''}`;
+  }
+  $('report').addEventListener('click', e => {
+    const b = e.target.closest('[data-rec-copy]'); if (!b) return;
+    ServTek.copyText(b.dataset.recCopy, true).then(() => flash('note copied — paste it into a text or message.', 'ok', 2500));
+  });
   let graphResize = 0;
   window.addEventListener('resize', () => { clearTimeout(graphResize); graphResize = setTimeout(() => graphLines.forEach(([el, pts, o]) => el && el.isConnected && window.ServTekCharts.line(el, pts, o)), 200); });
 
@@ -229,6 +256,7 @@
       </div>
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. dispatched → done is the time from the host dispatching (or a runner tapping on my way) until done. undone (cancelled) requests are left out.</p>
       <div class="graphs" id="graphs"><h2 class="sec">graphs · last 7 nights</h2><p class="note">loading graphs…</p></div>
+      <div class="recs" id="recs"></div>
       <div class="ai-share">
         <h2 class="sec">share with ai</h2>
         <p class="note">copies a detailed prompt plus every timed job from the last 7 nights (up to the night picked above). paste it into Claude: it ranks staff by speed for each job, says who needs coaching and exactly why, what needs fixing, what to watch, and builds graphs. staff names are included; there's no guest information.</p>

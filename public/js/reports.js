@@ -158,6 +158,7 @@
       return {
         ...p,
         minutes_over_target: excessMin(mine),
+        items: Object.entries(mine.reduce((m, r) => { const k = r.item_text || '—'; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([item, n]) => ({ item, n })),
         by_night: groupStats(mine, r => r.night, nights).map(({ group, n, avg_sec, on_time_pct, late, nudged }) => ({ night: group, n, avg_sec, on_time_pct, late, nudged })),
         by_hour_block: groupStats(mine, r => r.hour_block, blockLabels(mine, c)).map(({ group, n, avg_sec, on_time_pct, late }) => ({ hour_block: group, n, avg_sec, on_time_pct, late })),
         slowest: mine.slice().sort((a, b) => (b.bartender_completion_sec ?? 0) - (a.bartender_completion_sec ?? 0)).slice(0, 5)
@@ -268,6 +269,101 @@ ${JSON.stringify(data)}
       ...rep.by_staff.map(s => line('sent_by', s)), ...(rep.by_dispatched || []).map(s => line('dispatched_by', s)), ...(rep.by_completed || []).map(s => line('completed_by', s))]);
   }
 
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, JOBS };
+  // ---------- team recommendations: plain rules over the 7-night package data ----------
+  // Every point quotes the numbers behind it. People with fewer than minJobs timed jobs are "too few to judge".
+  const KEY_OF = Object.fromEntries(Object.entries(JOBS).map(([k, v]) => [v, k]));
+  const TIPS = {
+    bartender: 'batch the most-ordered drinks, keep ice, fruit and garnish stocked before the rush, and work requests oldest first',
+    busser: 'keep a par of ice, fruit and glassware near the bar so runs are short, and check the screen after every table',
+    host: 'dispatch the nearest free runner as soon as a request comes in, then follow up if it isn’t done in a few minutes',
+    run: 'tap On My Way the moment an errand shows up and group errands headed the same way',
+    runner: 'finish the request before starting something new, and ask the host for help when the floor is slammed',
+  };
+  const NAMEJOB = { bartender: 'drinks', busser: 'bar supplies', host: 'runner requests', run: 'errands', runner: 'runner requests' };
+  const ms = v => (v == null ? '—' : `${Math.floor(Math.round(v) / 60)}:${String(Math.round(v) % 60).padStart(2, '0')}`);
+  function recommendations(data, { minJobs = 5 } = {}) {
+    const jobAvg = Object.fromEntries(data.by_job.map(j => [KEY_OF[j.group], j]));
+    const people = data.people.map(p => {
+      const jobs = p.jobs.map(j => ({ ...j, key: KEY_OF[j.job] || 'bartender' }));
+      const judged = jobs.filter(j => j.n >= minJobs);
+      const total = jobs.reduce((n, j) => n + j.n, 0);
+      const points = [], wins = [], tips = new Set(), goals = [], you = [];
+      let level = 'ok';
+      for (const j of judged) {
+        const team = jobAvg[j.key];
+        const vsTeam = team?.avg_sec != null && j.avg_sec != null ? ` (team ${ms(team.avg_sec)})` : '';
+        if ((j.on_time_pct ?? 100) < 80 || (j.avg_sec ?? 0) > 300) {
+          level = 'coach';
+          points.push(`${NAMEJOB[j.key]}: ${j.on_time_pct}% on time, average ${ms(j.avg_sec)}${vsTeam}, slowest 10% over ${ms(j.p90_sec)}, ${j.late} late of ${j.n}.`);
+          you.push(`your ${NAMEJOB[j.key]} averaged ${ms(j.avg_sec)}${vsTeam ? ` (the team's average is ${ms(team.avg_sec)})` : ''} and ${j.on_time_pct}% were done within 5 minutes`);
+          tips.add(TIPS[j.key]); goals.push(`${NAMEJOB[j.key]} at least ${Math.min(95, Math.max(80, (j.on_time_pct ?? 0) + 20))}% on time, average under 5:00`);
+        } else if ((j.on_time_pct ?? 100) < 90 || (j.avg_sec ?? 0) > 240) {
+          if (level === 'ok') level = 'watch';
+          points.push(`${NAMEJOB[j.key]}: ${j.on_time_pct}% on time, average ${ms(j.avg_sec)}${vsTeam} — close to the line.`);
+          you.push(`your ${NAMEJOB[j.key]} were ${j.on_time_pct}% on time, just under our goal`);
+          tips.add(TIPS[j.key]); goals.push(`${NAMEJOB[j.key]} 90%+ on time`);
+        } else if ((j.on_time_pct ?? 0) >= 95 && !j.late) wins.push(`${NAMEJOB[j.key]}: ${j.on_time_pct}% on time, average ${ms(j.avg_sec)}${vsTeam}.`);
+        else wins.push(`${NAMEJOB[j.key]}: ${j.on_time_pct}% on time, average ${ms(j.avg_sec)}.`);
+      }
+      // patterns: the rush, the trend, items, nudges
+      const blocks = (p.by_hour_block || []).filter(b => b.n >= 3 && b.avg_sec != null);
+      if (blocks.length > 1 && level !== 'ok') {
+        const worst = blocks.slice().sort((a, b) => b.avg_sec - a.avg_sec)[0];
+        const rest = blocks.filter(b => b !== worst), restAvg = rest.reduce((t, b) => t + b.avg_sec * b.n, 0) / rest.reduce((t, b) => t + b.n, 0);
+        if (worst.avg_sec - restAvg > 45) { points.push(`Slows down at ${worst.hour_block}: average ${ms(worst.avg_sec)} vs ${ms(restAvg)} the rest of the night.`); you.push(`it's mostly during ${worst.hour_block} (${ms(worst.avg_sec)} vs ${ms(restAvg)} the rest of the night)`); tips.add(`get set up and stocked before ${worst.hour_block.split('–')[0]} so the rush starts ready`); }
+      }
+      const nights = (p.by_night || []).filter(n => n.n >= 3 && n.avg_sec != null);
+      if (nights.length >= 3) {
+        const h = Math.floor(nights.length / 2), avg = l => l.reduce((t, n) => t + n.avg_sec * n.n, 0) / l.reduce((t, n) => t + n.n, 0);
+        const early = avg(nights.slice(0, h)), late = avg(nights.slice(-h));
+        if (late - early > 30 && late > early * 1.2) { points.push(`Getting slower: ${ms(early)} average earlier in the week, ${ms(late)} in the last nights.`); you.push(`things got slower toward the end of the week (${ms(early)} to ${ms(late)})`); if (level === 'ok') level = 'watch'; tips.add('check in to see what changed (station, section, workload) before it becomes a habit'); }
+        else if (early - late > 30 && early > late * 1.2) wins.push(`Improving: from ${ms(early)} to ${ms(late)} average over the week.`);
+      }
+      const items = {}; for (const r of p.slowest || []) items[r.item] = (items[r.item] || 0) + 1;
+      const share = it => ((p.items || []).find(x => x.item === it)?.n || 0) / Math.max(1, total);
+      const nSlow = (p.slowest || []).length;
+      const rep = Object.entries(items).filter(([it, n]) => n >= 2 && n / nSlow >= share(it) * 1.5 + 0.1).sort((a, b) => b[1] - a[1])[0];
+      if (rep && level !== 'ok') { points.push(`${rep[1]} of their ${nSlow} slowest were ${rep[0]}.`); you.push(`${rep[0]} is the one that takes longest`); tips.add(`walk through ${rep[0]} with them (build, where everything is, prepping ahead)`); }
+      const nudged = jobs.reduce((t, j) => t + (j.nudged || 0), 0);
+      if (nudged >= 2 && nudged / Math.max(1, total) >= 0.08) { points.push(`Needed nudging ${nudged} times (${Math.round((nudged / total) * 100)}% of their jobs).`); if (level === 'ok') level = 'watch'; tips.add('keep an eye on the screen and tap On My Way or Done as soon as they act, so nobody has to chase'); }
+      if (p.dispatching?.n >= minJobs && p.dispatching.avg_sec > 90) { points.push(`Dispatching takes ${ms(p.dispatching.avg_sec)} on average (slowest 10% ${ms(p.dispatching.p90_sec)}).`); you.push(`dispatching takes about ${ms(p.dispatching.avg_sec)} on average`); if (level === 'ok') level = 'watch'; tips.add(TIPS.host); goals.push('dispatch within 1:00'); }
+      else if (p.dispatching?.n >= minJobs) wins.push(`Dispatches in ${ms(p.dispatching.avg_sec)} on average.`);
+      if (p.picking_up?.n >= minJobs && p.picking_up.avg_sec > 60) { points.push(`Takes ${ms(p.picking_up.avg_sec)} on average to tap On My Way for errands.`); you.push(`it takes about ${ms(p.picking_up.avg_sec)} to tap On My Way on errands`); if (level === 'ok') level = 'watch'; tips.add(TIPS.run); goals.push('tap On My Way within 1:00'); }
+      if (!judged.length && !(p.dispatching?.n >= minJobs) && !(p.picking_up?.n >= minJobs)) level = 'few';
+      else if (level === 'ok' && judged.length && judged.every(j => (j.on_time_pct ?? 0) >= 95 && !j.late) && !points.length) level = 'great';
+      return { name: p.name, level, total, jobs, points, wins, you, tips: [...tips], goals, minutes_over_target: p.minutes_over_target };
+    });
+    // pair anyone who needs coaching with the strongest teammate on the same job
+    for (const p of people.filter(x => x.level === 'coach' || x.level === 'watch')) {
+      const key = p.jobs.filter(j => j.n >= minJobs).sort((a, b) => (a.on_time_pct ?? 100) - (b.on_time_pct ?? 100))[0]?.key;
+      const best = people.filter(o => o !== p && (o.level === 'great' || o.level === 'ok')).map(o => ({ o, j: o.jobs.find(j => j.key === key && j.n >= minJobs) })).filter(x => x.j)
+        .sort((a, b) => (b.j.on_time_pct - a.j.on_time_pct) || (a.j.avg_sec - b.j.avg_sec))[0];
+      if (best) p.pair = `${best.o.name} (${best.j.on_time_pct}% on time, average ${ms(best.j.avg_sec)} on ${NAMEJOB[key]})`;
+    }
+    for (const p of people) {
+      const first = p.name.split(' ')[0];
+      p.note = p.level === 'coach' || p.level === 'watch'
+        ? `Hi ${first}, thanks for your work this week. One thing to focus on: ${(p.you.slice(0, 2).join(', and ') || 'keeping requests on time')}. On your next shift, try to ${p.tips[0] || 'stay on top of the screen'}.${p.goals.length ? ` Goal for this week: ${p.goals[0]}.` : ''}${p.pair ? ` ${p.pair.split(' (')[0]} is great at this, so ask them for tips!` : ''} You've got this.`
+        : p.level === 'great' ? `Hi ${first}, great work this week! ${p.jobs.filter(j => j.n >= minJobs).slice(0, 2).map(j => `Your ${NAMEJOB[j.key]} were ${j.on_time_pct}% on time, averaging ${ms(j.avg_sec)}.`).join(' ')} Thank you, keep it up!` : null;
+    }
+    const order = { coach: 0, watch: 1, great: 2, ok: 3, few: 4 };
+    people.sort((a, b) => order[a.level] - order[b.level] || (b.minutes_over_target || 0) - (a.minutes_over_target || 0) || a.name.localeCompare(b.name));
+    // team-level
+    const team = [];
+    const blocks = data.by_hour_block.filter(b => b.n >= minJobs && b.avg_sec != null);
+    const slowBlock = blocks.slice().sort((a, b) => (a.on_time_pct ?? 100) - (b.on_time_pct ?? 100))[0];
+    if (slowBlock && (slowBlock.on_time_pct ?? 100) < 85) team.push(`${slowBlock.group} is the slowest stretch: ${slowBlock.on_time_pct}% on time, average ${ms(slowBlock.avg_sec)} over ${slowBlock.n} requests. Add help or pre-stock (ice, fruit, glassware, boxes) before it starts.`);
+    const jobsSlow = data.by_job.filter(j => j.n >= minJobs && (j.on_time_pct ?? 100) < 85).sort((a, b) => a.on_time_pct - b.on_time_pct);
+    for (const j of jobsSlow.slice(0, 2)) team.push(`${j.group}: ${j.on_time_pct}% on time, average ${ms(j.avg_sec)}, ${j.minutes_over_target} minutes lost over target. ${TIPS[KEY_OF[j.group]] ? 'Remind the team to ' + TIPS[KEY_OF[j.group]] + '.' : ''}`);
+    const items = (data.items_slowest || []).filter(i => i.requests >= minJobs && i.avg_sec > 300).slice(0, 3);
+    if (items.length) team.push(`Slow items: ${items.map(i => `${i.item} (${ms(i.avg_sec)}, ${i.requests}×)`).join(', ')}. Prep or batch these before service and check they're stocked.`);
+    const sides = data.by_bar_side.filter(x => x.n >= minJobs && x.avg_sec != null);
+    if (sides.length === 2 && Math.abs(sides[0].avg_sec - sides[1].avg_sec) > 60) { const [f, sl] = sides.slice().sort((a, b) => a.avg_sec - b.avg_sec); team.push(`${sl.group} is slower than ${f.group}: ${ms(sl.avg_sec)} vs ${ms(f.avg_sec)}. Check its setup and staffing.`); }
+    if (data.totals.n >= minJobs && data.totals.nudged / data.totals.n >= 0.08) team.push(`${data.totals.nudged} requests needed a nudge (${Math.round((data.totals.nudged / data.totals.n) * 100)}%). Remind everyone to tap On My Way or Done right away.`);
+    if (!team.length && data.totals.n >= minJobs) team.push(`The floor is on track: ${data.totals.on_time_pct}% on time, average ${ms(data.totals.avg_sec)}. Keep doing what you're doing.`);
+    return { people, team };
+  }
+
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, JOBS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

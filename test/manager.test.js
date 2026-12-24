@@ -101,6 +101,34 @@ test('coaching + AI package: every timed job per person, ready to paste', async 
   assert.equal(data.totals.undone, all.length - rows.length);
 });
 
+test('team recommendations: a slow person gets coaching with numbers, a note and a teammate to pair with', () => {
+  const job = (job, n, avg, on, late = 0, nudged = 0) => ({ job: R.JOBS[job], n, avg_sec: avg, p90_sec: avg + 60, on_time_pct: on, late, nudged });
+  const data = {
+    by_job: [{ group: R.JOBS.bartender, n: 60, avg_sec: 250, on_time_pct: 75, minutes_over_target: 40 }],
+    by_hour_block: [{ group: '5–7', n: 30, avg_sec: 200, on_time_pct: 90 }, { group: '7–9', n: 30, avg_sec: 330, on_time_pct: 60 }],
+    by_bar_side: [], items_slowest: [], totals: { n: 60, avg_sec: 250, on_time_pct: 75, nudged: 1 },
+    people: [
+      { name: 'Dana Smith', jobs: [job('bartender', 30, 420, 40, 12, 1)], minutes_over_target: 30, items: [{ item: 'Mojito', n: 6 }, { item: 'Beer', n: 24 }],
+        by_hour_block: [{ hour_block: '5–7', n: 15, avg_sec: 300 }, { hour_block: '7–9', n: 15, avg_sec: 540 }], by_night: [],
+        slowest: [{ item: 'Mojito' }, { item: 'Mojito' }, { item: 'Mojito' }, { item: 'Beer' }, { item: 'Beer' }] },
+      { name: 'Ace', jobs: [job('bartender', 30, 150, 98)], minutes_over_target: 0, by_hour_block: [], by_night: [], slowest: [] },
+      { name: 'New', jobs: [job('bartender', 2, 500, 0)], minutes_over_target: 5, by_hour_block: [], by_night: [], slowest: [] },
+    ],
+  };
+  const rec = R.recommendations(data);
+  const [dana, ace, nw] = ['Dana Smith', 'Ace', 'New'].map(n => rec.people.find(p => p.name === n));
+  assert.equal(dana.level, 'coach'); assert.equal(ace.level, 'great'); assert.equal(nw.level, 'few');
+  assert.equal(rec.people[0].name, 'Dana Smith', 'coaching first');
+  assert.ok(dana.points.some(x => x.includes('40% on time') && x.includes('7:00')));
+  assert.ok(dana.points.some(x => x.includes('7–9')), 'rush pattern');
+  assert.ok(dana.tips.some(x => x.includes('Mojito')), 'over-represented slow item');
+  assert.ok(dana.pair.startsWith('Ace'));
+  assert.ok(dana.note.startsWith('Hi Dana,') && dana.note.includes('your drinks averaged 7:00') && !/\btheir\b/.test(dana.note));
+  assert.ok(ace.note.includes('great work'));
+  assert.equal(nw.note, null);
+  assert.ok(rec.team.some(x => x.startsWith('7–9 is the slowest stretch')));
+});
+
 test('requests CSV for a night: all rows incl. cancelled, local time, intervals, formula-safe', async () => {
   const csv = R.requestsCsv(await nightRows(true), config);
   const lines = csv.trim().split('\r\n');
