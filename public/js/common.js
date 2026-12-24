@@ -324,10 +324,11 @@
     setTimeout(() => { ta.focus(); ta.setSelectionRange(0, text.length); }, 50);
   };
   ServTek.copyText = async function (text, quiet) {
-    let api = null;
-    try { api = navigator.clipboard?.writeText ? navigator.clipboard.writeText(text) : null; } catch {}
-    let ok = legacyCopy(text);
-    if (api) { try { await api; ok = true; } catch {} }
+    // the normal clipboard first (called straight from the tap); the old method only if it fails, so it can never
+    // overwrite a good copy with an empty one (that happened on iPad when both ran)
+    let ok = false;
+    if (navigator.clipboard?.writeText) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
+    if (!ok) ok = legacyCopy(text);
     if (!ok) { ServTek.copyBox(text); throw Object.assign(new Error('copy blocked'), { name: 'CopyBlocked' }); }
     if (!quiet) flashMsg('ok', `copied ${text}`, null, 2000);
     return true;
