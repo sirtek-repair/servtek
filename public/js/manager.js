@@ -205,7 +205,7 @@
         else { await ServTek.copyText(pkg.text, true); flash('sharing isn’t available here — copied instead.', 'info', 3000); }
       }
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError' || err.name === 'CopyBlocked') return;
       flash(what === 'copy' ? 'couldn’t copy on this device — use Share… or Download instead.' : `couldn’t make the package: ${esc(err.message)}`);
     }
     finally { b.disabled = false; }
@@ -276,11 +276,11 @@
     const t = e.target.closest('[data-rec-team]');
     if (t && lastRecs) {
       ServTek.copyText(ServTekReports.recommendationsText(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name, people: false }), true)
-        .then(() => flash('team message copied — paste it wherever you need it.', 'ok', 2500));
+        .then(() => flash('team message copied — paste it wherever you need it.', 'ok', 2500), () => {});
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
-    ServTek.copyText(b.dataset.recCopy, true).then(() => flash('note copied — paste it into a text or message.', 'ok', 2500));
+    ServTek.copyText(b.dataset.recCopy, true).then(() => flash('note copied — paste it into a text or message.', 'ok', 2500), () => {});
   });
   let graphResize = 0;
   window.addEventListener('resize', () => { clearTimeout(graphResize); graphResize = setTimeout(() => graphLines.forEach(([el, pts, o]) => el && el.isConnected && window.ServTekCharts.line(el, pts, o)), 200); });

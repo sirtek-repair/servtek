@@ -297,11 +297,40 @@
   };
 
   // Team: everyone at this restaurant with their phone and email — tap to call, text, email or copy.
+  // Copy text. Both copy methods start inside the tap (iPhone/iPad Safari ignores a copy that starts later), and "copied"
+  // is only reported when one of them worked. If the device refuses both, a box opens with the text selected so it can be
+  // copied by hand. Returns true when copied.
+  function legacyCopy(text) {
+    const t = document.createElement('textarea');
+    t.value = text; t.contentEditable = 'true'; t.readOnly = false;
+    t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0';
+    const active = document.activeElement, sel = window.getSelection();
+    document.body.appendChild(t);
+    const range = document.createRange(); range.selectNodeContents(t); sel.removeAllRanges(); sel.addRange(range);
+    t.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch {}
+    t.remove(); sel.removeAllRanges(); if (active && active.focus) try { active.focus({ preventScroll: true }); } catch {}
+    return ok;
+  }
+  ServTek.copyBox = function (text) {
+    document.getElementById('copy-box')?.remove();
+    const el = document.createElement('div'); el.className = 'overlay'; el.id = 'copy-box';
+    el.innerHTML = `<div class="overlay-box copy-box"><h2>copy</h2>
+      <p class="note">this device blocked copying automatically. tap and hold in the box, choose <b>Select All</b>, then <b>Copy</b>.</p>
+      <textarea readonly></textarea><button type="button" class="btn-plain" data-act="close">done</button></div>`;
+    document.body.appendChild(el);
+    const ta = el.querySelector('textarea'); ta.value = text;
+    el.querySelector('[data-act="close"]').addEventListener('click', () => el.remove());
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(0, text.length); }, 50);
+  };
   ServTek.copyText = async function (text, quiet) {
-    try { await navigator.clipboard.writeText(text); }
-    catch { const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
-      document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch {} t.remove(); }
+    let api = null;
+    try { api = navigator.clipboard?.writeText ? navigator.clipboard.writeText(text) : null; } catch {}
+    let ok = legacyCopy(text);
+    if (api) { try { await api; ok = true; } catch {} }
+    if (!ok) { ServTek.copyBox(text); throw Object.assign(new Error('copy blocked'), { name: 'CopyBlocked' }); }
     if (!quiet) flashMsg('ok', `copied ${text}`, null, 2000);
+    return true;
   };
   ServTek.openTeam = async function () {
     document.getElementById('team')?.remove();
@@ -331,7 +360,7 @@
     }
     el.onclick = e => {
       if (e.target.closest('[data-close]')) return el.remove();
-      const c = e.target.closest('[data-copy]'); if (c) ServTek.copyText(c.dataset.copy);
+      const c = e.target.closest('[data-copy]'); if (c) ServTek.copyText(c.dataset.copy).catch(() => {});
     };
   };
 

@@ -744,3 +744,7 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .recs-more summary { cursor: pointer; color: var(--soft); margin: 4px 0 10px; }
 .rec-note p { text-transform: none; }
 .rec-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* manual copy fallback */
+.copy-box { max-width: 640px; }
+.copy-box textarea { width: 100%; height: 45vh; margin: 8px 0 12px; background: #000; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font: 13px/1.4 ui-monospace, Menlo, monospace; text-transform: none; -webkit-user-select: text; user-select: text; }
