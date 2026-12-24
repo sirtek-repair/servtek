@@ -244,6 +244,7 @@
     myId = me.id;
     $('me-name').textContent = me.display_name;
     $('me-rest').textContent = me.restaurant?.name || '';
+    ServTek.mountProfile($('mgr-profile'), me, u => { $('me-name').textContent = u.display_name; });
     $('set-pin').onclick = () => ServTek.openChangePin(me);
     if (me.demo) $('set-pin').remove();
     floorEditor = ServTekFloorEditor($('floor-edit'), { readOnly: !!me.demo,

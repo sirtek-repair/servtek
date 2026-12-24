@@ -88,6 +88,9 @@ alter table st_staff add column if not exists dashboards text[] not null default
 -- login after the upgrade for people added before it). The username is no longer used.
 alter table st_staff add column if not exists pin_key text;
 alter table st_staff alter column username drop not null;
+-- each person's own contact details (optional; they add them in Settings → my profile)
+alter table st_staff add column if not exists phone text;
+alter table st_staff add column if not exists email text;
 update st_staff set dashboards = array[role] where dashboards = '{}';
 -- The demo account (PIN "demo") only ever sees demo requests and never sees real staff or data.
 alter table st_staff add column if not exists is_demo boolean not null default false;
@@ -370,6 +373,7 @@ create or replace function st_user_json(p_staff bigint, p_role text, p_side text
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', s.id, 'display_name', s.display_name,
     'role', p_role, 'side', p_side, 'dashboards', to_jsonb(st_allowed_dashboards(s.dashboards)), 'demo', s.is_demo,
+    'phone', s.phone, 'email', s.email,
     'restaurant', jsonb_build_object('code', r.code, 'name', r.name))
   from st_staff s join st_restaurants r on r.id = s.restaurant_id where s.id = p_staff;
 $$;
@@ -705,6 +709,21 @@ begin
       edited_at = now(), edited_by = a.staff_id where id = p_id returning * into r;
   end if;
   return jsonb_build_object('request', st_request_json(r));
+end $$;
+
+-- MY PROFILE: anyone changes their own name, phone and email (phone and email optional; empty clears them).
+create or replace function st_update_profile(p_token text, p_name text, p_phone text default null, p_email text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; nm text := left(trim(coalesce(p_name, '')), 40); ph text := nullif(trim(coalesce(p_phone, '')), '');
+  em text := nullif(lower(trim(coalesce(p_email, ''))), '');
+begin
+  select * into a from st_auth(p_token);
+  if a.demo then perform st_err('ST403', 'The demo can’t change its profile'); end if;
+  if nm = '' then perform st_err('ST400', 'Enter your name'); end if;
+  if ph is not null and (length(ph) > 30 or ph !~ '^[0-9+() .-]{7,30}$') then perform st_err('ST400', 'Enter a phone number (digits, spaces, + - ( ) only)'); end if;
+  if em is not null and (length(em) > 120 or em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$') then perform st_err('ST400', 'Enter an email like name@example.com'); end if;
+  update st_staff set display_name = nm, phone = ph, email = em where id = a.staff_id;
+  return jsonb_build_object('user', st_user_json(a.staff_id, a.role, a.side));
 end $$;
 
 create or replace function st_set_visit_check(p_token text, p_id bigint, p_answer text) returns jsonb
@@ -1797,7 +1816,7 @@ do $$ begin
     execute 'grant execute on function st_login(text,text,text), st_switch(text,text,text), st_logout(text), st_me(text), st_queue(text),
       st_create_request(text,text,text,text,text,text,text,int,text,text),
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
-      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
+      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_update_profile(text,text,text,text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),

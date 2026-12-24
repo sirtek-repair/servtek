@@ -121,3 +121,9 @@ Tap **try the demo** at the bottom of the login screen, then **start a demo room
 ## Guest wi-fi
 
 Each restaurant's manager saves its guest network in **admin → wi-fi** (only managers can change it). Every screen then has a **wi-fi** button that shows guests a QR code; scanning it with the phone camera joins the network (iPhone and Android).
+
+## Name menu, profile and versions
+
+- Tapping your name (every screen, managers included) opens a menu: **Settings** and **Log Out**.
+- Settings → **my profile**: change your name, and add a phone number and email (both optional). Change My PIN is in Settings too.
+- The bottom of every page shows the version (e.g. `ServTek v1.90`); tap it to see previous versions and what changed in each.

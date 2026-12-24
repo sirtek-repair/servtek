@@ -141,6 +141,30 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   })();
 
+  // Version at the bottom of every page (from version.json, written on each publish); tap it for previous versions.
+  (function () {
+    let info = null;
+    const load = async () => { if (info) return info; try { const r = await fetch('version.json', { cache: 'no-store' }); if (r.ok) info = await r.json(); } catch {} return info; };
+    const show = async () => {
+      const v = await load(); const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const el = document.createElement('div'); el.className = 'overlay'; el.id = 'versions';
+      el.innerHTML = `<div class="overlay-box versions-box"><h2>ServTek versions</h2>
+        ${v && v.history ? `<ol class="versions">${v.history.map((h, i) => `<li class="${i === 0 ? 'current' : ''}"><b>v${esc(h.n)}</b><small>${esc(h.date)}${i === 0 ? ' · this version' : ''}</small><span>${esc(h.title)}</span></li>`).join('')}</ol>`
+          : '<p class="note">version history isn’t available here.</p>'}
+        <button type="button" class="btn-plain" data-close>Close</button></div>`;
+      document.body.appendChild(el);
+      el.querySelector('[data-close]').onclick = () => el.remove();
+    };
+    const mount = async () => {
+      const f = document.createElement('button'); f.type = 'button'; f.className = 'st-version'; f.textContent = 'ServTek';
+      f.onclick = show;
+      const card = document.querySelector('body.login-page:not(.owner-page) > .login');
+      (card || document.body).appendChild(f); // on login screens it sits inside the card, so it fits without scrolling
+      const v = await load(); f.textContent = v && v.n ? `ServTek v${v.n}` : 'ServTek';
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+  })();
+
   // Pop-up cards close with a tap or click outside the card, or Esc on a computer. Only cards that have a close /
   // cancel button do (the screen picker right after login has nothing behind it, so it stays).
   (function () {
@@ -183,12 +207,11 @@
     if (me.demo && !document.querySelector('.demo-tag')) {
       document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span>');
     }
-    // Tapping your name opens settings (my pin, log out, dashboards; staff for managers).
+    // Tapping your name opens a small menu: Settings and Log Out (managers too; their Settings is the settings tab).
     const who = document.getElementById('who');
-    if (who && !onManager) { // the manager dashboard has a settings tab instead
-      who.classList.add('who-btn'); who.setAttribute('role', 'button'); who.tabIndex = 0;
-      who.title = 'settings';
-      const open = () => (onManager && window.ServTekShowTab ? window.ServTekShowTab('settings') : ServTek.openSettings(me));
+    if (who) {
+      who.classList.add('who-btn'); who.setAttribute('role', 'button'); who.tabIndex = 0; who.setAttribute('aria-haspopup', 'menu');
+      const open = () => ServTek.openNameMenu(me, who, onManager);
       who.onclick = open; who.onkeydown = e => { if (e.key === 'Enter') open(); };
     }
     const d = slot.querySelector('.dash-btn'); if (d) d.onclick = () => ServTek.openDashboardPicker(me, false);
@@ -227,7 +250,53 @@
       <button type="button" class="btn-plain" data-act="close">close</button>`;
   };
 
-  // Settings (floor screens): my pin, log out; managers also get staff and every dashboard.
+  // The menu under your name: Settings, Log Out.
+  ServTek.openNameMenu = function (me, anchor, onManager) {
+    const old = document.getElementById('name-menu'); if (old) { old.remove(); return; }
+    const m = document.createElement('div'); m.id = 'name-menu'; m.className = 'name-menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = `<div class="nm-who"><b class="name">${ServTek.esc(me.display_name)}</b><small>${ServTek.esc(ServTek.DASH_LABEL[me.role] || '')}</small></div>
+      <button type="button" role="menuitem" data-nm="settings">Settings</button>
+      <button type="button" role="menuitem" class="danger" data-nm="logout">Log Out</button>`;
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.top = `${Math.round(r.bottom + 6)}px`; m.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+    const close = () => { m.remove(); document.removeEventListener('pointerdown', outside, true); };
+    const outside = e => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
+    m.onclick = e => {
+      const a = e.target.closest('[data-nm]')?.dataset.nm; if (!a) return;
+      close();
+      if (a === 'logout') ServTek.logout();
+      else if (onManager && window.ServTekShowTab) window.ServTekShowTab('settings');
+      else ServTek.openSettings(me);
+    };
+  };
+
+  // My profile: name, phone and email, saved with st_update_profile. Used in Settings (floor screens) and the manager's settings tab.
+  ServTek.mountProfile = function (box, me, onSaved) {
+    const esc = ServTek.esc;
+    box.innerHTML = `<form class="profile-form" autocomplete="off">
+      <div class="k-label">my profile</div>
+      <label>name<input name="name" maxlength="40" value="${esc(me.display_name)}" required ${me.demo ? 'disabled' : ''}></label>
+      <label>phone<input name="phone" type="tel" inputmode="tel" maxlength="30" value="${esc(me.phone || '')}" placeholder="optional" ${me.demo ? 'disabled' : ''}></label>
+      <label>email<input name="email" type="email" inputmode="email" autocapitalize="none" maxlength="120" value="${esc(me.email || '')}" placeholder="optional" ${me.demo ? 'disabled' : ''}></label>
+      <div class="error" data-err></div>
+      ${me.demo ? '<p class="note">the demo can’t change its profile.</p>' : '<button type="submit" class="btn-small slate">Save Profile</button>'}
+    </form>`;
+    const f = box.querySelector('form'), err = f.querySelector('[data-err]');
+    f.onsubmit = async e => {
+      e.preventDefault(); err.textContent = '';
+      try {
+        const r = await ServTek.rpc('st_update_profile', { p_name: f.name.value, p_phone: f.phone.value, p_email: f.email.value });
+        Object.assign(me, r.user); localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+        document.querySelectorAll('#who').forEach(w => { w.textContent = r.user.display_name; });
+        flashMsg('ok', 'profile saved', null, 2500);
+        onSaved && onSaved(r.user);
+      } catch (x) { err.textContent = x.network ? 'no connection — not saved' : x.message; }
+    };
+  };
+
+  // Settings (floor screens): my profile, my pin, phone alerts; managers also get staff and every dashboard. (Log out is in the name menu.)
   ServTek.openSettings = function (me) {
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'settings';
     const isMgr = (me.dashboards || []).includes('manager');
@@ -237,15 +306,14 @@
       ${isMgr ? '<button type="button" class="btn-big" data-act="staff">staff</button>' : ''}
       ${(me.dashboards || []).length > 1 ? `<div class="k-label">switch dashboard</div><div class="settings-row">${ServTek.sortDash(me.dashboards).map(d =>
         `<button type="button" class="btn-big ${d === me.role ? 'current' : ''}" data-switch="${d}">${ServTek.esc(ServTek.DASH_LABEL[d])}${d === me.role ? ' <small>(open now)</small>' : ''}</button>`).join('')}</div>` : ''}
+      <div class="profile-box"></div>
+      ${me.demo ? '' : '<div class="small-row"><button type="button" class="btn-small" data-act="pin">Change My PIN</button></div>'}
       ${me.role !== 'bartender' ? '<div class="push-box"></div>' : ''}
-      <div class="small-row">
-        ${me.demo ? '' : '<button type="button" class="btn-small" data-act="pin">change my pin</button>'}
-        <button type="button" class="btn-small danger" data-act="logout">log out</button>
-      </div>
       <button type="button" class="btn-plain" data-act="close">close</button>
     </div>`;
     document.body.appendChild(el);
     const pb = el.querySelector('.push-box'); if (pb) ServTek.push.mount(pb).catch(() => {});
+    ServTek.mountProfile(el.querySelector('.profile-box'), me, u => { const n = el.querySelector('.note .name'); if (n) n.textContent = u.display_name; });
     el.onclick = async e => {
       const sw = e.target.closest('[data-switch]')?.dataset.switch;
       if (sw) {

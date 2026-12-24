@@ -19,6 +19,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the version number counts publishes, and the footer lists previous versions
       - uses: actions/configure-pages@v5
       # Every publish gets its own version: scripts and styles load fresh, and screens that stay open all shift
       # (bar iPads) see version.json change and reload themselves when nobody is typing.
@@ -26,7 +28,9 @@ jobs:
         run: |
           V="${GITHUB_SHA::8}"
           sed -i -E "s/\?v=[0-9A-Za-z]+\"/?v=$V\"/g" public/*.html
-          printf '{"v":"%s"}\n' "$V" > public/version.json
+          N="$(git rev-list --count HEAD)"
+          # version.json: this build (v, for open screens to notice) + version number + the last 40 versions with what changed
+          git log -40 --format='%h%x09%cs%x09%s' | python3 -c 'import sys, json; n = int(sys.argv[1]); rows = [l.rstrip("\n").split("\t", 2) for l in sys.stdin if l.strip()]; print(json.dumps({"v": sys.argv[2], "n": "1.%d" % n, "history": [{"n": "1.%d" % (n - i), "sha": r[0], "date": r[1], "title": r[2]} for i, r in enumerate(rows)]}))' "$N" "$V" > public/version.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

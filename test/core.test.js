@@ -343,6 +343,17 @@ test('edit: manager only, open requests only, item / quantity / section / seat, 
   assert.equal((await env.mgr.call('st_edit_request', { p_id: sup.id, p_item_text: 'Limes', p_quantity: 1 })).code, 'ST409', 'finished requests cannot be edited');
 });
 
+test('my profile: anyone changes their own name, phone and email; rules checked; demo cannot', async () => {
+  const r = (await runner.call('st_update_profile', { p_name: ' Rae ', p_phone: '(512) 555-0100', p_email: ' Rae@Example.com ' })).body.user;
+  assert.equal(r.display_name, 'Rae'); assert.equal(r.phone, '(512) 555-0100'); assert.equal(r.email, 'rae@example.com');
+  assert.equal((await runner.call('st_me')).body.email, 'rae@example.com');
+  assert.equal((await runner.call('st_update_profile', { p_name: '', p_phone: null, p_email: null })).code, 'ST400');
+  assert.equal((await runner.call('st_update_profile', { p_name: 'Rae', p_phone: 'call me', p_email: null })).code, 'ST400');
+  assert.equal((await runner.call('st_update_profile', { p_name: 'Rae', p_phone: null, p_email: 'nope' })).code, 'ST400');
+  const cleared = (await runner.call('st_update_profile', { p_name: 'runner1', p_phone: '', p_email: '' })).body.user;
+  assert.equal(cleared.phone, null); assert.equal(cleared.email, null); assert.equal(cleared.display_name, 'runner1');
+});
+
 test('every screen gets who is bartending each side', async () => {
   await restaff();
   const snap = await queue(busser);
