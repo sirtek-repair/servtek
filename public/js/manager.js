@@ -7,7 +7,7 @@
   const overdueMs = () => (config?.overdue_minutes || 3) * 60000;
   const isLate = r => !(r.target_role === 'host' && r.dispatched_at) && ServTek.ageMs(r.created_at) > overdueMs();
   // Report times in whole minutes, rounded up (any part of a minute counts as a minute).
-  const dur = s => (s == null ? '—' : `${ServTekReports.minutesUp(s)} min`);
+  const dur = s => (s == null ? '—' : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`); // minutes:seconds
   const night = () => $('night').value;
   const localHM = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -98,11 +98,12 @@
   function table(title, rows) {
     if (!rows.length) return `<h2 class="sec">${esc(title)}</h2><p class="note">No requests.</p>`;
     return `<h2 class="sec">${esc(title)}</h2><div class="tablewrap"><table class="data">
-      <thead><tr class="grp"><th></th><th colspan="3"></th><th colspan="3">Host dispatch</th><th colspan="3">Time to done</th></tr>
+      <thead><tr class="grp"><th></th><th colspan="3"></th><th colspan="3">Host dispatch</th><th colspan="3">Dispatched → done</th><th colspan="3">Time to done</th></tr>
       <tr><th>${esc(title.replace(/^By /, ''))}</th><th>Count</th><th>Done</th><th>Escal.</th>
-      <th>n</th><th>Average</th><th>p90</th><th>n</th><th>Average</th><th>p90</th></tr></thead>
+      <th>n</th><th>Average</th><th>p90</th><th>n</th><th>Average</th><th>p90</th><th>n</th><th>Average</th><th>p90</th></tr></thead>
       <tbody>${rows.map(s => `<tr><td>${esc(s.label)}</td><td>${s.count}</td><td>${s.done}</td><td>${s.escalated}</td>
         <td>${s.host.n}</td><td>${dur(s.host.avg)}</td><td>${dur(s.host.p90)}</td>
+        <td>${s.dispatchDone.n}</td><td>${dur(s.dispatchDone.avg)}</td><td>${dur(s.dispatchDone.p90)}</td>
         <td>${s.bartender.n}</td><td>${dur(s.bartender.avg)}</td><td>${dur(s.bartender.p90)}</td></tr>`).join('')}</tbody>
     </table></div>`;
   }
@@ -135,10 +136,11 @@
     $('report').innerHTML = `<div class="cards">
         <div class="card"><div class="k">Requests</div><div class="v">${o.count}</div><div class="s">${o.done} done · ${o.escalated} escalated</div></div>
         <div class="card"><div class="k">Host dispatch</div><div class="v">${dur(o.host.avg)}</div><div class="s">average · p90 ${dur(o.host.p90)} · n ${o.host.n}</div></div>
+        <div class="card"><div class="k">Dispatched → done</div><div class="v">${dur(o.dispatchDone.avg)}</div><div class="s">average · p90 ${dur(o.dispatchDone.p90)} · n ${o.dispatchDone.n}</div></div>
         <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.avg)}</div><div class="s">average · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
       </div>
-      <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. undone (cancelled) requests are left out.</p>
-      ${table('By flow', r.by_flow)}${table('By section (runner requests)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('Sent by', r.by_staff)}${table('Completed by', r.by_completed)}`;
+      <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. dispatched → done is the time from the host dispatching (or a runner tapping on my way) until done. undone (cancelled) requests are left out.</p>
+      ${table('By flow', r.by_flow)}${table('By section (runner requests)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('Sent by', r.by_staff)}${table('Dispatched by', r.by_dispatched)}${table('Completed by', r.by_completed)}`;
   }
 
   // ---------- requests + visit checks ----------
@@ -154,9 +156,10 @@
         <span class="meta">${localHM(r.created_at)} · ${esc(ServTek.FLOW_LABEL[r.target_role] || '')} · ${esc(ServTek.where(r))} · by ${esc(r.created_by_name)}</span>
         <span class="st">${esc(r.status)}</span>
         ${['open', 'escalated', 'dispatched'].includes(r.status)
-          ? `<span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>`
-          : `<span class="meta">${r.target_role === 'host' && r.dispatched_at ? `dispatched by ${esc(r.dispatched_by_name)} in ${dur(r.host_response_sec)} · ` : ''}${
-              r.status === 'done' ? `done by ${esc(r.completed_by_name)} in ${dur(r.bartender_completion_sec)}` : r.status === 'cancelled' ? `undone by ${esc(r.cancelled_by_name)}` : ''}</span>`}
+          ? `<span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>${r.dispatched_at ? `<span class="meta">${r.target_role === 'run' ? 'on the way' : 'dispatched'} ${localHM(r.dispatched_at)} by ${esc(r.dispatched_by_name)}</span>` : ''}`
+          : `<span class="meta">${r.dispatched_at && (r.target_role === 'host' || r.target_role === 'run')
+              ? `${r.target_role === 'run' ? 'on the way' : 'dispatched'} ${localHM(r.dispatched_at)} by ${esc(r.dispatched_by_name)} (${dur(r.target_role === 'run' ? r.runner_pickup_sec : r.host_response_sec)} after sent) · ` : ''}${
+              r.status === 'done' ? `done ${localHM(r.completed_at)} by ${esc(r.completed_by_name)} in ${dur(r.bartender_completion_sec)}${r.dispatch_done_sec != null ? ` (${dur(r.dispatch_done_sec)} after dispatch)` : ''}` : r.status === 'cancelled' ? `undone by ${esc(r.cancelled_by_name)}` : ''}</span>`}
         ${(() => { const d = ServTek.doneIn5(r); return r.status === 'cancelled' ? '' : `<span class="in5 ${d}">done in 5 min: <b>${d || '…'}</b></span>`; })()}
         ${visit}${heard}
       </div>`;

@@ -67,6 +67,11 @@ test('report: counts, average and p90 by flow, section, side, hour block and per
   assert.deepEqual(rep.by_section.map(s => s.key), ['tables'], 'sections are for runner requests');
   // who tapped Done: every finished request counted once, under a name
   assert.equal(rep.by_completed.reduce((n, s) => n + s.count, 0), rep.overall.done);
+  // dispatched → done: only requests that were dispatched and finished; who dispatched them
+  const dd = (await nightRows(false)).filter(r => r.dispatched_at && r.completed_at);
+  assert.ok(dd.length > 0, 'the sample night has dispatched requests that finished'); assert.equal(rep.overall.dispatchDone.n, dd.length);
+  dd.forEach(r => assert.equal(r.dispatch_done_sec, Math.round((Date.parse(r.completed_at) - Date.parse(r.dispatched_at)) / 1000)));
+  assert.equal(rep.by_dispatched.reduce((n, s) => n + s.count, 0), rep.overall.dispatched);
   assert.ok(rep.by_completed.length && rep.by_completed.every(s => s.label && s.label !== 'unknown'), JSON.stringify(rep.by_completed.map(s => s.label)));
 });
 
@@ -77,7 +82,7 @@ test('requests CSV for a night: all rows incl. cancelled, local time, intervals,
   assert.ok(lines[0].includes('flow,section,seat,side,item_type,quantity,item_text'));
   const marg = lines.find(l => l.includes('Margarita'));
   assert.ok(marg.includes('2026-12-18 17:30:00')); assert.ok(marg.includes(',,2,'), '120 s → 2 min');
-  assert.ok(lines[0].includes('time_to_done_min,done_within_5min,server_visited_5min'));
+  assert.ok(lines[0].includes('runner_on_the_way_min,dispatched_to_done_min,time_to_done_min,done_within_5min,server_visited_5min'));
   if (/,done,/.test(marg)) assert.ok(marg.includes(',2,yes,'), 'done in 2 min → done within 5 min: yes'); assert.ok(marg.includes('busser → bar'));
   assert.ok(lines.find(l => l.includes('Fries')).includes(',TABLES,T3,'));
   assert.ok(lines.find(l => l.includes('Ice')).includes(',supply,2,Ice,'));
@@ -85,6 +90,7 @@ test('requests CSV for a night: all rows incl. cancelled, local time, intervals,
   const rep = R.reportCsv(R.report(await nightRows(false), config), NIGHT);
   assert.ok(rep.includes('hour_block,9–close,1')); assert.ok(rep.includes('overall,All requests,6')); assert.ok(rep.includes('flow,runner → host,2'));
   assert.ok(rep.includes(',completed_by,') && rep.includes(',sent_by,'), 'sent by and completed by groups');
+  assert.ok(rep.split('\r\n')[0].includes('dispatched_to_done_avg_min'));
 });
 
 test('visit check: optional yes/no/10+, one answer per request, host or manager only', async () => {
