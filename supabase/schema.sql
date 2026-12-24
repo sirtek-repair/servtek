@@ -1784,19 +1784,19 @@ end $$;
 create or replace function st_push_public_key() returns text
 language sql stable security definer set search_path = public as $$ select public_key from st_push_keys where id = 1; $$;
 
--- "send a test" to this phone (5 per 10 minutes)
+-- "send a test" to this device (5 per 10 minutes)
 create or replace function st_push_test(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a record;
 begin
   select * into a from st_auth(p_token);
-  if not exists (select 1 from st_push_subs where session_token = p_token) then perform st_err('ST409', 'Turn on alerts on this phone first'); end if;
+  if not exists (select 1 from st_push_subs where session_token = p_token) then perform st_err('ST409', 'Turn on alerts on this device first'); end if;
   if (select count(*) from st_push_outbox where only_token = p_token and created_at > now() - interval '10 minutes') >= 5 then
     perform st_err('ST429', 'Too many tests. Try again in a few minutes.');
   end if;
   insert into st_push_outbox (restaurant_id, target_role, only_token, title, body, url, tag)
     values (a.rid, coalesce(a.role, 'none'), p_token, 'ServTek alerts are on',
-            'Requests that need you will show up like this.', coalesce(nullif(a.role, 'bartender'), 'index') || '.html', 'test');
+            'When a teammate needs you, it will show up like this.', coalesce(nullif(a.role, 'bartender'), 'index') || '.html', 'test');
   perform st_push_wake();
   return jsonb_build_object('ok', true);
 end $$;

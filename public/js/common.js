@@ -569,7 +569,7 @@
       const st = await ServTek.push.state();
       if (st === 'homescreen') throw new Error('On iPhone, add ServTek to your home screen first (Share → Add to Home Screen), then open it from there.');
       if (st === 'unsupported') throw new Error('This browser can’t get alerts.');
-      if (st === 'blocked') throw new Error('Alerts are blocked for ServTek. Allow them in this phone’s settings (Notifications → ServTek).');
+      if (st === 'blocked') throw new Error('Alerts are blocked for ServTek. Allow them in this device’s settings (Notifications → ServTek).');
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') throw new Error('Alerts weren’t allowed.');
       const reg = await navigator.serviceWorker.register('sw.js');
@@ -603,15 +603,15 @@
       if (st !== 'off' && st !== 'homescreen') return;
       const el = document.createElement('div'); el.id = 'push-offer'; el.className = 'push-offer';
       el.innerHTML = st === 'homescreen'
-        ? `<span>Get alerts on this phone: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ServTek from there.</span>
+        ? `<span>Be there the moment a teammate needs you: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ServTek from there to turn on alerts.</span>
            <button type="button" class="btn-plain" data-no>not now</button>`
-        : `<span>Get an alert on this phone when something needs you.</span>
+        : `<span>Be there the moment a teammate needs you. Turn on alerts for this device.</span>
            <button type="button" class="btn-small slate" data-on>Turn On Alerts</button><button type="button" class="btn-plain" data-no>not now</button>`;
       document.body.prepend(el);
       el.onclick = async e => {
         if (e.target.closest('[data-no]')) { localStorage.setItem(PUSH_DISMISS, '1'); el.remove(); }
         else if (e.target.closest('[data-on]')) {
-          try { await ServTek.push.enable(); el.remove(); flashMsg('ok', 'alerts are on for this phone.', null, 3000); }
+          try { await ServTek.push.enable(); el.remove(); flashMsg('ok', 'alerts are on for this device. thanks for having your team’s back!', null, 3500); }
           catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
         }
       };
@@ -620,18 +620,18 @@
     async mount(box) {
       const draw = async () => {
         const st = await ServTek.push.state();
-        box.innerHTML = `<div class="k-label">phone alerts</div>` + ({
-          on: `<p class="note">on for this phone.</p><div class="small-row"><button type="button" class="btn-small" data-p="test">send a test</button><button type="button" class="btn-small" data-p="off">turn off</button></div>`,
-          off: `<p class="note">get an alert when something needs you, even with ServTek closed.</p><div class="small-row"><button type="button" class="btn-small slate" data-p="on">Turn On Alerts</button></div>`,
-          blocked: `<p class="note">blocked. allow them in this phone’s settings: Notifications → ServTek.</p>`,
-          homescreen: `<p class="note">on iPhone: tap Share, then Add to Home Screen, and open ServTek from there to turn alerts on.</p>`,
+        box.innerHTML = `<div class="k-label">device alerts</div>` + ({
+          on: `<p class="note">on for this device. you’ll know the moment a teammate needs you.</p><div class="small-row"><button type="button" class="btn-small" data-p="test">send a test</button><button type="button" class="btn-small" data-p="off">turn off</button></div>`,
+          off: `<p class="note">get an alert the moment a teammate needs you, even with ServTek closed.</p><div class="small-row"><button type="button" class="btn-small slate" data-p="on">Turn On Alerts</button></div>`,
+          blocked: `<p class="note">blocked. allow them in this device’s settings: Notifications → ServTek.</p>`,
+          homescreen: `<p class="note">on iPhone or iPad: tap Share, then Add to Home Screen, and open ServTek from there to turn alerts on.</p>`,
           unsupported: `<p class="note">this browser can’t get alerts.</p>`,
         })[st];
       };
       box.onclick = async e => {
         const a = e.target.closest('[data-p]')?.dataset.p; if (!a) return;
         try {
-          if (a === 'on') { await ServTek.push.enable(); flashMsg('ok', 'alerts are on for this phone.', null, 3000); }
+          if (a === 'on') { await ServTek.push.enable(); flashMsg('ok', 'alerts are on for this device. thanks for having your team’s back!', null, 3500); }
           else if (a === 'off') await ServTek.push.disable();
           else if (a === 'test') { await ServTek.push.test(); flashMsg('ok', 'test sent. it can take a few seconds.', null, 3000); }
         } catch (x) { flashMsg('bad', ServTek.esc(x.message), null, 6000); }
