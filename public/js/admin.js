@@ -203,7 +203,7 @@
       <form class="staff-form" id="staff-new" autocomplete="off">
         <h3 class="sub" style="margin-top:0">add a person</h3>
         <input name="display_name" placeholder="name" required>
-        <input name="pin" placeholder="4–8 digits" inputmode="numeric" pattern="[0-9]{4,8}" required>
+        <input name="pin" placeholder="PIN" inputmode="numeric" pattern="[0-9]{4,8}" required>
         <div class="full"><div class="k">dashboards they can open</div>${toggles(people.length ? ['busser'] : ['manager'])}</div>
         <button type="submit">add</button>
       </form>

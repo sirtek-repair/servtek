@@ -364,6 +364,18 @@ test('team: everyone sees their own restaurant’s active staff with phone and e
   await runner.call('st_update_profile', { p_name: 'runner1', p_phone: '', p_email: '' });
 });
 
+test('generate PIN: managers get a free, non-trivial 4-digit PIN that saves', async () => {
+  const pins = new Set();
+  for (let i = 0; i < 15; i++) {
+    const p = (await env.mgr.call('st_suggest_pin')).body;
+    assert.match(p, /^\d{4}$/); assert.ok(!/^(\d)\1{3}$/.test(p) && p.slice(0, 2) !== p.slice(2), 'not an easy PIN: ' + p);
+    assert.ok(!['1111', '2222', '3333', '4444', '5555'].includes(p), 'not someone else’s PIN');
+    pins.add(p);
+  }
+  assert.ok(pins.size > 5, 'random');
+  assert.equal((await busser.call('st_suggest_pin')).code, 'ST403', 'managers only');
+});
+
 test('every screen gets who is bartending each side', async () => {
   await restaff();
   const snap = await queue(busser);

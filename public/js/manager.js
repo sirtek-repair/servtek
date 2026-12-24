@@ -203,14 +203,16 @@
       <form class="staff-form" id="staff-new" autocomplete="off">
         <h3 class="sub" style="margin-top:0">add a person</h3>
         <input name="display_name" placeholder="name" required>
-        <input name="pin" placeholder="4–8 digits" inputmode="numeric" pattern="[0-9]{4,8}" required>
+        <div class="pin-gen"><input name="pin" placeholder="PIN" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" required aria-label="PIN">
+          <button type="button" class="btn-small slate" data-gen-pin>Generate</button></div>
         <div class="full"><div class="k">dashboards they can open</div>${toggles(['busser'], false)}</div>
         <button type="submit">add</button>
       </form>
       <p class="note">staff log in with their pin only, so every pin must be different. manager turns on every dashboard. someone with more than one dashboard picks which one at login and can switch from the dashboards button.</p>
       <div class="staff-list">${list.map(p => `<div class="staff-card ${p.active ? '' : 'off'}" data-id="${p.id}">
           <input name="display_name" value="${esc(p.display_name)}" aria-label="name">
-          <input name="pin" placeholder="new pin" inputmode="numeric" pattern="[0-9]{4,8}" aria-label="new pin">
+          <div class="pin-gen"><input name="pin" placeholder="new PIN" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" aria-label="new PIN">
+            <button type="button" class="btn-small slate" data-gen-pin>Generate</button></div>
           <label class="toggle active-t"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${p.id === myId ? 'disabled' : ''}><span>login on</span></label>
           <div class="full">${toggles(p.dashboards && p.dashboards.length ? p.dashboards : [p.role], p.id === myId)}</div>
           <button type="button" data-save="${p.id}">save</button>
@@ -228,6 +230,15 @@
     e.preventDefault();
     const f = new FormData(e.target);
     saveStaff({ p_id: null, p_display_name: f.get('display_name'), p_dashboards: picked(e.target), p_pin: f.get('pin'), p_active: true });
+  });
+  // Generate: a random 4-digit PIN no one here uses, filled into the box next to it (still needs add / save).
+  $('staff').addEventListener('click', async e => {
+    const g = e.target.closest('[data-gen-pin]'); if (!g) return;
+    const box = g.parentElement.querySelector('input[name="pin"]');
+    g.disabled = true;
+    try { box.value = await ServTek.rpc('st_suggest_pin'); box.dispatchEvent(new Event('input', { bubbles: true })); flash(`new PIN ${esc(box.value)} filled in — tap ${g.closest('#staff-new') ? 'add' : 'save'} to keep it.`, 'ok', 3500); }
+    catch (err) { flash(err.network ? 'no connection — couldn’t make a PIN' : esc(err.message)); }
+    finally { g.disabled = false; }
   });
   $('staff').addEventListener('click', e => {
     const b = e.target.closest('[data-save]'); if (!b) return;

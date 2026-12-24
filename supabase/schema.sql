@@ -813,6 +813,25 @@ begin
   insert into st_login_failures (username) values ('pin:' || st_client_key());
 end $$;
 
+-- GENERATE PIN (managers, admin → staff): a random 4-digit PIN nobody at this restaurant uses, skipping easy ones
+-- (all one digit, runs like 1234 / 4321, 1212-style repeats).
+create or replace function st_suggest_pin(p_token text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare a record; c text; i int;
+begin
+  select * into a from st_auth(p_token, array['manager']);
+  for i in 1..80 loop
+    c := lpad((floor(random() * 10000))::int::text, 4, '0');
+    continue when c ~ '^(\d)\1{3}$' or c in ('0123','1234','2345','3456','4567','5678','6789','9876','8765','7654','6543','5432','4321','3210')
+      or substr(c, 1, 2) = substr(c, 3, 2);
+    if not exists (select 1 from st_staff where active and restaurant_id = a.rid
+                   and (pin_key = st_pin_key(c) or (pin_key is null and pin_hash = crypt(c, pin_hash)))) then
+      return c;
+    end if;
+  end loop;
+  perform st_err('ST409', 'Couldn’t find a free PIN. Type one instead.');
+end $$;
+
 drop function if exists st_staff_save(text,bigint,text,text,text[],text,boolean);
 drop function if exists st_staff_save(text,bigint,text,text,text,text,boolean);
 -- Add a person (p_id null) or update one. p_dashboards = the dashboards they may open. p_pin null = keep the current PIN.
@@ -1838,7 +1857,7 @@ do $$ begin
     execute 'grant execute on function st_login(text,text,text), st_switch(text,text,text), st_logout(text), st_me(text), st_queue(text),
       st_create_request(text,text,text,text,text,text,text,int,text,text),
       st_create_supplies(text,jsonb,text,text,text), st_complete(text,bigint), st_dispatch(text,bigint),
-      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_update_profile(text,text,text,text), st_team(text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
+      st_cancel(text,bigint), st_edit_request(text,bigint,text,int,text,text), st_update_profile(text,text,text,text), st_team(text), st_suggest_pin(text), st_set_visit_check(text,bigint,text), st_requests_between(text,timestamptz,timestamptz),
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),

@@ -672,3 +672,9 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
 @media (prefers-reduced-motion: reduce) { #st-splash.sw-in, #st-splash.sw-in svg, #st-splash.sw-in .sw-label { animation: none; } }
 
 #send-run-presets .tap small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; } /* "side plates" with "large" under it */
+
+/* staff PIN box with a Generate button beside it */
+.pin-gen { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.pin-gen input { flex: 1; min-width: 0; }
+.pin-gen .btn-small { flex: none; white-space: nowrap; }
+.staff-form .pin-gen button.slate, .staff-card .pin-gen button.slate { background-color: var(--slate); background-image: var(--slate-shimmer); border: 1px solid #5f7d93; color: #0c0c0e; padding: 10px 14px; }
