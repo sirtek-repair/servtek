@@ -11,6 +11,13 @@
   const night = () => $('night').value;
   const localHM = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
+  // After copying long text: confirmation with a "didn't paste?" link that opens the text to copy by hand.
+  let lastCopied = '';
+  function copiedFlash(msg, text) {
+    lastCopied = text;
+    flash(`${msg} <button type="button" class="flash-link" data-copy-box>didn’t paste? tap here</button>`, 'ok', 7000);
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-copy-box]') && lastCopied) { $('flash').classList.add('hidden'); ServTek.copyBox(lastCopied); } });
   function flash(html, kind = 'bad', ms = 4000) {
     const el = $('flash'); clearTimeout(flashTimer);
     el.className = `flash ${kind}`; el.innerHTML = `<span>${html}</span>`;
@@ -193,7 +200,7 @@
     try {
       if (what === 'copy') {
         await copyPkg();
-        flash('copied — open Claude and paste it into a new chat.', 'ok', 3500);
+        const ready = getPkg(); copiedFlash('copied — open Claude and paste it into a new chat.', ready.value?.text || (await ready.promise).text);
         return;
       }
       const pkg = await getPkg().promise;
@@ -279,11 +286,11 @@
       const text = forClaude
         ? ServTekReports.teamPrompt(lastRecs, lastRecsData, { label: lastRecsLabel, restaurant: config.restaurant?.name })
         : lastRecs.team.map(x => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n'); // exactly the whole-team text shown
-      ServTek.copyText(text, true).then(() => flash(forClaude ? 'copied — paste it into a new Claude chat.' : 'copied — paste it into your team chat.', 'ok', 2500), () => {});
+      ServTek.copyText(text, true).then(() => copiedFlash(forClaude ? 'copied — paste it into a new Claude chat.' : 'copied — paste it into your team chat.', text), () => {});
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
-    ServTek.copyText(b.dataset.recCopy, true).then(() => flash('note copied — paste it into a text or message.', 'ok', 2500), () => {});
+    ServTek.copyText(b.dataset.recCopy, true).then(() => copiedFlash('note copied — paste it into a text or message.', b.dataset.recCopy), () => {});
   });
   let graphResize = 0;
   window.addEventListener('resize', () => { clearTimeout(graphResize); graphResize = setTimeout(() => graphLines.forEach(([el, pts, o]) => el && el.isConnected && window.ServTekCharts.line(el, pts, o)), 200); });

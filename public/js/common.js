@@ -300,16 +300,18 @@
   // Copy text. Both copy methods start inside the tap (iPhone/iPad Safari ignores a copy that starts later), and "copied"
   // is only reported when one of them worked. If the device refuses both, a box opens with the text selected so it can be
   // copied by hand. Returns true when copied.
+  // The classic copy, done the way iPad Safari needs it: a real (off-screen, read-only) text box whose text is selected
+  // with select() + setSelectionRange, then execCommand('copy'), all straight from the tap.
   function legacyCopy(text) {
     const t = document.createElement('textarea');
-    t.value = text; t.contentEditable = 'true'; t.readOnly = false;
-    t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0';
-    const active = document.activeElement, sel = window.getSelection();
+    t.style.cssText = `font-size:12pt;border:0;padding:0;margin:0;position:absolute;left:-9999px;top:${window.pageYOffset || document.documentElement.scrollTop}px`;
+    t.setAttribute('readonly', ''); t.value = text;
+    const active = document.activeElement;
     document.body.appendChild(t);
-    const range = document.createRange(); range.selectNodeContents(t); sel.removeAllRanges(); sel.addRange(range);
-    t.setSelectionRange(0, text.length);
+    t.select(); t.setSelectionRange(0, t.value.length);
     let ok = false; try { ok = document.execCommand('copy'); } catch {}
-    t.remove(); sel.removeAllRanges(); if (active && active.focus) try { active.focus({ preventScroll: true }); } catch {}
+    t.remove(); window.getSelection()?.removeAllRanges();
+    if (active && active.focus && active !== document.body) try { active.focus({ preventScroll: true }); } catch {}
     return ok;
   }
   ServTek.copyBox = function (text) {
@@ -324,11 +326,9 @@
     setTimeout(() => { ta.focus(); ta.setSelectionRange(0, text.length); }, 50);
   };
   ServTek.copyText = async function (text, quiet) {
-    // the normal clipboard first (called straight from the tap); the old method only if it fails, so it can never
-    // overwrite a good copy with an empty one (that happened on iPad when both ran)
-    let ok = false;
-    if (navigator.clipboard?.writeText) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
-    if (!ok) ok = legacyCopy(text);
+    // classic copy first: it runs synchronously inside the tap, which iPad Safari honours; the clipboard API only if it fails
+    let ok = legacyCopy(text);
+    if (!ok && navigator.clipboard?.writeText) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
     if (!ok) { ServTek.copyBox(text); throw Object.assign(new Error('copy blocked'), { name: 'CopyBlocked' }); }
     if (!quiet) flashMsg('ok', `copied ${text}`, null, 2000);
     return true;
