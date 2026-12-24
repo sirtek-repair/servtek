@@ -107,6 +107,86 @@
     };
   }
 
+  // ---------- coaching: every timed job, per person ----------
+  // Each request is one job for the person who finished it (tapped Done): drinks the bartender made, supplies the busser
+  // brought, the host's runner requests, the runner's errands. Dispatching (host) and picking up (runner on my way) are
+  // timed too, for the person who did them.
+  const JOBS = { bartender: 'making drinks (bartender)', busser: 'bar supplies (busser)', host: 'runner → host requests (host)',
+    run: 'errands from the host (runner)', runner: 'handled themselves (runner)' };
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+  function jobStats(rows, overdueSec) {
+    const t = rows.map(r => r.bartender_completion_sec).filter(x => x != null);
+    const st = stats(t);
+    return { n: rows.length, avg_sec: st.avg == null ? null : Math.round(st.avg), p90_sec: st.p90 == null ? null : Math.round(st.p90),
+      on_time_pct: pct(t.filter(x => x <= 300).length, t.length),
+      // late = went red: for host requests that's not dispatched in time (as on the live screen); otherwise not done in time
+      late: rows.filter(r => r.escalated_at || ((r.target_role === 'host' ? r.host_response_sec ?? r.bartender_completion_sec : r.bartender_completion_sec) ?? 0) > overdueSec).length,
+      nudged: rows.filter(r => (r.nudge_count || 0) > 0).length };
+  }
+  function coaching(nrows, c, overdueMin = 3) {
+    const overdueSec = overdueMin * 60, people = new Map();
+    const person = (id, name) => { if (!people.has(id)) people.set(id, { id, name: name || 'unknown', jobs: {}, dispatch: [], pickup: [], sent: 0 }); return people.get(id); };
+    for (const r of nrows) {
+      if (r.created_by != null) person(r.created_by, r.created_by_name).sent += 1;
+      if (r.completed_at && r.completed_by != null) { const p = person(r.completed_by, r.completed_by_name); (p.jobs[r.target_role || 'bartender'] ||= []).push(r); }
+      if (r.dispatched_at && r.dispatched_by != null) {
+        const p = person(r.dispatched_by, r.dispatched_by_name);
+        if (r.target_role === 'run') p.pickup.push(r.runner_pickup_sec); else if (r.target_role === 'host') p.dispatch.push(r.host_response_sec);
+      }
+    }
+    const sec = v => (v == null ? null : Math.round(v));
+    return [...people.values()].map(p => ({
+      name: p.name, requests_sent: p.sent,
+      jobs: Object.keys(JOBS).filter(k => p.jobs[k]).map(k => ({ job: JOBS[k], ...jobStats(p.jobs[k], overdueSec) })),
+      dispatching: p.dispatch.length ? { n: p.dispatch.length, avg_sec: sec(stats(p.dispatch).avg), p90_sec: sec(stats(p.dispatch).p90) } : null,
+      picking_up: p.pickup.length ? { n: p.pickup.length, avg_sec: sec(stats(p.pickup).avg), p90_sec: sec(stats(p.pickup).p90) } : null,
+    })).filter(p => p.jobs.length || p.dispatching || p.picking_up || p.requests_sent).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // A package to paste or share into an AI assistant: instructions + the numbers (no guest information exists in ServTek).
+  function aiPackage(nrowsAll, c, { label, nights, overdueMin = 3 }) {
+    const rows = nrowsAll.filter(r => r.status !== 'cancelled'), overdueSec = overdueMin * 60;
+    const groupStats = (keyFn, order) => groupBy(rows, keyFn, order).map(g => ({ group: keyFn(g[0]), ...jobStats(g, overdueSec) }));
+    const items = new Map();
+    for (const r of rows) { const k = String(r.item_text || '').trim().toLowerCase(); if (!k) continue; const v = items.get(k) || { item: r.item_text, requests: 0, quantity: 0 }; v.requests += 1; v.quantity += r.quantity || 1; items.set(k, v); }
+    const visits = rows.filter(r => r.target_role !== 'busser');
+    const data = {
+      restaurant: c.restaurant?.name || null, period: label, nights, timezone: c.timezone, generated_at: new Date().toISOString(),
+      definitions: {
+        time_to_done: 'seconds from the request being sent to someone tapping Done',
+        on_time_pct: 'share of finished requests done within 5 minutes', late: `requests that went red: not done within ${overdueMin} minutes (host requests: not dispatched within ${overdueMin} minutes)`,
+        nudged: 'requests a manager or sender had to nudge', dispatching: 'host: seconds from a runner request to the host dispatching it',
+        picking_up: 'runner: seconds from a host errand to the runner tapping on my way',
+        jobs: JOBS,
+      },
+      totals: { requests: rows.length, undone_cancelled: nrowsAll.length - rows.length, ...jobStats(rows, overdueSec) },
+      by_night: groupStats(r => r.night, nights),
+      by_job: groupStats(r => JOBS[r.target_role || 'bartender'] || r.target_role, Object.values(JOBS)),
+      by_hour_block: groupStats(r => r.hour_block, blockLabels(rows, c)),
+      by_section: groupStats(r => r.section_label || 'no section'),
+      by_bar_side: groupStats(r => r.side_label),
+      people: coaching(rows, c, overdueMin),
+      most_requested: [...items.values()].sort((a, b) => b.requests - a.requests).slice(0, 20),
+      server_visit_check: { yes: visits.filter(r => r.visit_check === 'yes').length, no: visits.filter(r => r.visit_check === 'no').length,
+        ten_plus: visits.filter(r => r.visit_check === '10+').length, unanswered: visits.filter(r => !r.visit_check).length },
+    };
+    const text = `You are an experienced restaurant floor-operations coach. Below is ServTek data for ${data.restaurant || 'a restaurant'}, ${label}.
+ServTek times every request between staff: drinks the bartender makes, supplies the busser brings the bar, requests the host dispatches, and errands runners run. Times are in seconds.
+
+Please give me:
+1. A short summary of how the floor did (speed, on-time rate, late and nudged requests) and any trend across nights.
+2. Which staff members need help or coaching, ranked, with the specific numbers behind each and a concrete coaching action.
+3. Who is doing well and what others can learn from them.
+4. The busiest or slowest times, sections and bar sides, and staffing or setup changes that would help.
+5. Items requested most often that should be stocked or prepped before the shift.
+Be specific and fair: note when a person has too few requests to judge.
+
+DATA (JSON):
+${JSON.stringify(data, null, 1)}
+`;
+    return { data, text };
+  }
+
   function csvCell(v) {
     if (v == null) return '';
     let s = String(v);
@@ -145,6 +225,6 @@
       ...rep.by_staff.map(s => line('sent_by', s)), ...(rep.by_dispatched || []).map(s => line('dispatched_by', s)), ...(rep.by_completed || []).map(s => line('completed_by', s))]);
   }
 
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp };
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, JOBS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

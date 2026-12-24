@@ -75,6 +75,27 @@ test('report: counts, average and p90 by flow, section, side, hour block and per
   assert.ok(rep.by_completed.length && rep.by_completed.every(s => s.label && s.label !== 'unknown'), JSON.stringify(rep.by_completed.map(s => s.label)));
 });
 
+test('coaching + AI package: every timed job per person, ready to paste', async () => {
+  const rows = await nightRows(false);
+  const people = R.coaching(rows, config, 3);
+  const jobsDone = people.reduce((n, p) => n + p.jobs.reduce((m, j) => m + j.n, 0), 0);
+  assert.equal(jobsDone, rows.filter(r => r.completed_at && r.completed_by != null).length, 'each finished request is one job for who finished it');
+  // (this sample night records the sender as the finisher; the job labels follow the kind of request)
+  assert.ok(people.some(p => p.jobs.some(j => j.job.startsWith('making drinks'))), 'drinks made are tracked');
+  assert.ok(people.some(p => p.jobs.some(j => j.job.startsWith('bar supplies'))), 'busser supply runs are tracked');
+  const dispatched = rows.filter(r => r.target_role === 'host' && r.dispatched_at && r.dispatched_by != null).length;
+  assert.equal(people.reduce((n, p) => n + (p.dispatching?.n || 0), 0), dispatched, 'host dispatching is tracked');
+  for (const p of people) for (const j of p.jobs) assert.ok(j.on_time_pct == null || (j.on_time_pct >= 0 && j.on_time_pct <= 100));
+  const all = await nightRows(true);
+  const pkg = R.aiPackage(all, config, { label: 'the night of ' + NIGHT, nights: [NIGHT], overdueMin: 3 });
+  assert.ok(pkg.text.startsWith('You are an experienced restaurant floor-operations coach'));
+  assert.ok(/need help or coaching/.test(pkg.text));
+  const data = JSON.parse(pkg.text.slice(pkg.text.indexOf('DATA (JSON):') + 12));
+  assert.equal(data.totals.requests, rows.length); assert.equal(data.totals.undone_cancelled, all.length - rows.length);
+  assert.deepEqual(data.people.map(p => p.name), people.map(p => p.name));
+  assert.ok(data.most_requested.length && data.by_job.length && data.by_hour_block.length);
+});
+
 test('requests CSV for a night: all rows incl. cancelled, local time, intervals, formula-safe', async () => {
   const csv = R.requestsCsv(await nightRows(true), config);
   const lines = csv.trim().split('\r\n');

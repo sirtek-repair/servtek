@@ -297,11 +297,11 @@
   };
 
   // Team: everyone at this restaurant with their phone and email — tap to call, text, email or copy.
-  ServTek.copyText = async function (text) {
+  ServTek.copyText = async function (text, quiet) {
     try { await navigator.clipboard.writeText(text); }
     catch { const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
       document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch {} t.remove(); }
-    flashMsg('ok', `copied ${text}`, null, 2000);
+    if (!quiet) flashMsg('ok', `copied ${text}`, null, 2000);
   };
   ServTek.openTeam = async function () {
     document.getElementById('team')?.remove();

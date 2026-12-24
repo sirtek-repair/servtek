@@ -681,3 +681,11 @@ body > .st-version { margin-top: -90px; position: relative; } /* dashboards: ins
 .pin-gen input::placeholder { font-size: 12px; letter-spacing: 0; opacity: .85; } /* "new PIN" fits beside the Generate button */
 .staff-form .pin-gen button.slate, .staff-card .pin-gen button.slate { padding: 8px 10px; font-size: 12px; }
 .pin-gen input { min-width: 64px; }
+
+/* report: share with ai + coaching */
+.ai-share { background: var(--surface); border: 1px solid var(--slate); border-radius: var(--radius); padding: 12px 14px; margin: 14px 0; }
+.ai-share .sec { margin-top: 0; }
+.ai-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-row select { padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: #000; color: var(--text); font: inherit; }
+table.coach tr.needs td { background: rgba(220, 80, 70, .10); }
+table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }

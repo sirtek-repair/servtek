@@ -136,3 +136,8 @@ Admin → floor → **request buttons**: the quick-request buttons on the host s
 ## Where the app opens
 
 Logging in or opening ServTek while logged in: managers always land on the manager home; staff with more than one dashboard get the position picker; everyone else goes straight to their dashboard.
+
+## Coaching and Share with AI (admin → report)
+
+- **Coaching** table: every timed job per person for the night: drinks made (bartender), bar supplies brought (busser), runner → host requests (host), errands (runner), plus host dispatching and runner pick-up times. Count, average, p90, % done within 5 minutes, late (went red) and nudged; rows that need attention are marked.
+- **Share with AI**: pick this night, the last 7 or the last 30 nights, then **Copy for AI**, **Share…** or **Download**. The package is instructions plus the numbers (by night, job, hour block, section, bar side, person, most-requested items, visit checks) for any AI assistant to turn into a coaching summary. It has staff names and no guest information.

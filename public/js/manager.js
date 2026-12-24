@@ -115,7 +115,7 @@
   }
   const active = rows => rows.filter(r => r.status !== 'cancelled');
   function download(name, text) {
-    const url = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' })); // BOM so Excel reads UTF-8
+    const url = URL.createObjectURL(new Blob(['\ufeff' + text], { type: (/\.txt$/.test(name) ? 'text/plain' : 'text/csv') + ';charset=utf-8' })); // BOM so Excel reads UTF-8
     const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
@@ -130,8 +130,59 @@
     catch (err) { flash(`Couldn’t export: ${esc(err.message)}`); }
   });
 
+  // Coaching: every timed job per person for the night (who finished it, how fast, on time, late, nudged).
+  function coachTable(people) {
+    const rows = people.flatMap(p => [
+      ...p.jobs.map(j => ({ name: p.name, what: j.job, n: j.n, avg: j.avg_sec, p90: j.p90_sec, on: j.on_time_pct, late: j.late, nudged: j.nudged })),
+      ...(p.dispatching ? [{ name: p.name, what: 'dispatching (host)', n: p.dispatching.n, avg: p.dispatching.avg_sec, p90: p.dispatching.p90_sec }] : []),
+      ...(p.picking_up ? [{ name: p.name, what: 'picking up errands (runner)', n: p.picking_up.n, avg: p.picking_up.avg_sec, p90: p.picking_up.p90_sec }] : []),
+    ]);
+    if (!rows.length) return '<h2 class="sec">coaching</h2><p class="note">no finished requests this night.</p>';
+    const flag = x => (x.on != null && x.on < 80) || x.late > 0 || x.nudged > 0;
+    return `<h2 class="sec">coaching</h2><p class="note">every timed job, for the person who did it. on time = done within 5 min. rows with under 80% on time, late or nudged requests are marked.</p>
+      <div class="tablewrap"><table class="data coach"><thead><tr><th>Person</th><th>Job</th><th>n</th><th>Average</th><th>p90</th><th>On time</th><th>Late</th><th>Nudged</th></tr></thead>
+      <tbody>${rows.map(x => `<tr class="${flag(x) ? 'needs' : ''}"><td>${esc(x.name)}</td><td>${esc(x.what)}</td><td>${x.n}</td><td>${dur(x.avg)}</td><td>${dur(x.p90)}</td>
+        <td>${x.on == null ? '—' : x.on + '%'}</td><td>${x.late ?? '—'}</td><td>${x.nudged ?? '—'}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  let nightRowsCache = [];
+  // Rows for the last n nights up to the selected one (the server returns at most 4 days per call, so fetch in steps).
+  async function fetchNights(n) {
+    const end = night(), nights = [];
+    for (let i = n - 1; i >= 0; i--) { const d = new Date(end + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); nights.push(d.toISOString().slice(0, 10)); }
+    const byId = new Map();
+    for (let i = 0; i < nights.length; i += 2) {
+      const { from } = ServTekReports.nightRange(nights[i]), { to } = ServTekReports.nightRange(nights[Math.min(i + 1, nights.length - 1)]);
+      (await ServTek.rpc('st_requests_between', { p_from: from, p_to: to })).forEach(r => byId.set(r.id, r));
+    }
+    const all = [...byId.values()];
+    return { nights, rows: nights.flatMap(nt => ServTekReports.nightRows(all, nt, config, { includeCancelled: true })) };
+  }
+  async function aiPackage() {
+    const n = Number($('ai-range')?.value || 7);
+    const { nights, rows } = await fetchNights(n);
+    const label = n === 1 ? `the night of ${nights[0]}` : `the ${n} nights ${nights[0]} to ${nights[nights.length - 1]}`;
+    return { ...ServTekReports.aiPackage(rows, config, { label, nights, overdueMin: config.overdue_minutes || 3 }), name: `servtek-coaching-${nights[0]}${n > 1 ? '-to-' + nights[nights.length - 1] : ''}` };
+  }
+  $('report').addEventListener('click', async e => {
+    const b = e.target.closest('[data-ai]'); if (!b) return;
+    const what = b.dataset.ai; b.disabled = true;
+    try {
+      const pkg = await aiPackage();
+      if (what === 'copy') { await ServTek.copyText(pkg.text, true); flash('copied — paste it into your AI assistant.', 'ok', 3000); }
+      else if (what === 'download') download(`${pkg.name}.txt`, pkg.text);
+      else {
+        const file = new File([pkg.text], `${pkg.name}.txt`, { type: 'text/plain' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'ServTek coaching data' });
+        else if (navigator.share) await navigator.share({ title: 'ServTek coaching data', text: pkg.text });
+        else { await ServTek.copyText(pkg.text, true); flash('sharing isn’t available here — copied instead.', 'info', 3000); }
+      }
+    } catch (err) { if (err.name !== 'AbortError') flash(`couldn’t make the package: ${esc(err.message)}`); }
+    finally { b.disabled = false; }
+  });
+
   async function loadReport() {
-    const r = ServTekReports.report(active(await fetchNight()), config);
+    nightRowsCache = await fetchNight();
+    const r = ServTekReports.report(active(nightRowsCache), config);
     const o = r.overall;
     $('report').innerHTML = `<div class="cards">
         <div class="card"><div class="k">Requests</div><div class="v">${o.count}</div><div class="s">${o.done} done · ${o.escalated} escalated</div></div>
@@ -140,6 +191,17 @@
         <div class="card"><div class="k">Time to done</div><div class="v">${dur(o.bartender.avg)}</div><div class="s">average · p90 ${dur(o.bartender.p90)} · n ${o.bartender.n}</div></div>
       </div>
       <p class="note">times are minutes:seconds from when the request was sent. host dispatch applies to runner → host requests only. dispatched → done is the time from the host dispatching (or a runner tapping on my way) until done. undone (cancelled) requests are left out.</p>
+      <div class="ai-share">
+        <h2 class="sec">share with ai</h2>
+        <p class="note">a ready-made package (instructions + every timed job, per person) to paste into ChatGPT, Claude or any AI assistant. it asks for who needs help or coaching, who's doing well, the busiest times and what to stock. it includes staff names and no guest information.</p>
+        <div class="ai-row">
+          <select id="ai-range" aria-label="period"><option value="1">this night</option><option value="7" selected>last 7 nights</option><option value="30">last 30 nights</option></select>
+          <button type="button" class="btn-small slate" data-ai="copy">Copy for AI</button>
+          <button type="button" class="btn-small" data-ai="share">Share…</button>
+          <button type="button" class="btn-small" data-ai="download">Download</button>
+        </div>
+      </div>
+      ${coachTable(ServTekReports.coaching(active(nightRowsCache), config, config.overdue_minutes || 3))}
       ${table('By flow', r.by_flow)}${table('By section (runner requests)', r.by_section)}${table('By side', r.by_side)}${table('By hour block', r.by_hour_block)}${table('Sent by', r.by_staff)}${table('Dispatched by', r.by_dispatched)}${table('Completed by', r.by_completed)}`;
   }
 
