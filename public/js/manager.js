@@ -213,14 +213,14 @@
       [box.querySelector('[data-g="ontime"]'), data.nights.map(n => ({ x: shortNight(n), y: byNight[n]?.on_time_pct ?? null, n: byNight[n]?.n, bad: (byNight[n]?.on_time_pct ?? 100) < 80 })), { min: 0, max: 100, target: 80, targetLabel: '80%', fmt: v => `${Math.round(v)}%`, label: '% on time by night' }],
     ];
     graphLines.forEach(([el, pts, o]) => el && C.line(el, pts, o));
-    renderRecs(ServTekReports.recommendations(data), `the 7 nights ${shortNight(data.nights[0])} to ${shortNight(data.nights[data.nights.length - 1])}`, `the last 7 nights (${shortNight(data.nights[0]).replace(',', '')} – ${shortNight(data.nights[data.nights.length - 1]).replace(',', '')})`);
+    renderRecs(ServTekReports.recommendations(data), `the 7 nights ${shortNight(data.nights[0])} to ${shortNight(data.nights[data.nights.length - 1])}`);
   }
   // Team recommendations (same 7 nights): per person status, why, what to try, goal, who to pair with, a note to send.
   const LEVELS = { coach: 'needs coaching', watch: 'watch', great: 'doing great', ok: 'on track', few: 'too few to judge' };
-  let lastRecs = null, lastRecsLabel = '', lastRecsWeek = 'last week';
-  function renderRecs(rec, label, week) {
+  let lastRecs = null, lastRecsLabel = '';
+  function renderRecs(rec, label) {
     const box = $('recs'); if (!box) return;
-    lastRecs = rec; lastRecsLabel = label || 'the last 7 nights'; lastRecsWeek = week || 'last week';
+    lastRecs = rec; lastRecsLabel = label || 'the last 7 nights';
     const li = list => list.map(x => `<li>${esc(x)}</li>`).join('');
     const person = p => `<div class="rec rec-${p.level}">
         <div class="rec-head"><b>${esc(p.name)}</b><span class="rec-badge">${LEVELS[p.level]}</span><small>${p.total} jobs${p.minutes_over_target ? ` · ${p.minutes_over_target} min over target` : ''}</small></div>
@@ -236,15 +236,16 @@
     box.innerHTML = `<h2 class="sec">team recommendations · last 7 nights</h2>
       <p class="note">worked out from every timed job: who needs coaching and why, what to try, a goal, and a kind note you can copy and text them or bring up at pre-shift. based on numbers only, so use your judgment too (a tough section or a new hire can explain a slow week).</p>
       <div class="rec rec-team"><div class="rec-head"><b>the whole team</b></div><ul>${rec.team.length ? li(rec.team) : '<li>nothing to flag.</li>'}</ul>
-        <p class="note">copies a friendly message for your staff group chat: how the week went, shout-outs for the people doing great, and what to focus on. nobody who needs coaching is named; their notes stay on their own cards.</p><div class="rec-actions"><button type="button" class="btn-small slate" data-rec-team="team">Copy for team group chat</button></div></div>
+        <div class="rec-actions"><button type="button" class="btn-small slate" data-rec-team="team">Copy team message</button></div></div>
       <div class="recs-grid">${main.map(person).join('') || '<p class="note">nobody needs coaching right now.</p>'}</div>
       ${rest.length ? `<details class="recs-more"><summary>${rest.length} more on track or too few to judge</summary><div class="recs-grid">${rest.map(person).join('')}</div></details>` : ''}`;
   }
   $('report').addEventListener('click', e => {
     const t = e.target.closest('[data-rec-team]');
     if (t && lastRecs) {
-      ServTek.copyText(ServTekReports.teamMessage(lastRecs, { label: lastRecsWeek }), true)
-        .then(() => flash('team message copied — paste it into your group chat.', 'ok', 2500));
+      const all = t.dataset.recTeam === 'all';
+      ServTek.copyText(ServTekReports.recommendationsText(lastRecs, { label: lastRecsLabel, restaurant: config.restaurant?.name, people: all }), true)
+        .then(() => flash(all ? 'all recommendations copied.' : 'team notes copied — paste them into a text or your pre-shift notes.', 'ok', 2500));
       return;
     }
     const b = e.target.closest('[data-rec-copy]'); if (!b) return;
