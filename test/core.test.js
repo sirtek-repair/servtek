@@ -832,6 +832,51 @@ test('demo rooms need the restaurant, manager, zip and a phone or email; the det
   assert.equal((await env.rpc('st_owner_demo_leads', { p_token: 'nope' })).code, 'ST401', 'only the owner');
 });
 
+test('getting a new restaurant on: a one-time sign-up link, and a demo request the owner approves or denies after the room is gone', async () => {
+  await env.db.query('delete from st_login_failures');
+  const ow = env.owner;
+  // one-time link: made by the owner, used once, the restaurant exists right away
+  const { token } = (await ow.call('st_owner_join_link', { p_label: 'for Pat' })).body;
+  assert.equal((await env.rpc('st_join_check', { p_link: token })).body.ok, true);
+  assert.equal((await env.rpc('st_join_check', { p_link: 'nope' })).body.error, 'ST404');
+  const F = { p_restaurant: 'Pat’s Diner', p_address: '9 Pine St, Austin, TX', p_zip: '78703', p_manager: 'Pat', p_phone: null, p_email: 'pat@example.com' };
+  assert.equal((await env.rpc('st_join_submit', { p_link: token, ...F, p_email: null })).code, 'ST400', 'phone or email required');
+  const made = (await env.rpc('st_join_submit', { p_link: token, ...F })).body;
+  assert.match(made.code, /^st-\d{4}-78703$/); assert.ok(made.setup_code);
+  assert.equal((await env.rpc('st_signup_check', { p_setup: made.setup_code })).body.name, 'Pat’s Diner', 'goes on to the setup steps');
+  assert.equal((await env.rpc('st_join_submit', { p_link: token, ...F })).body.error, 'ST409', 'works once');
+  let rq = (await ow.call('st_owner_requests')).body;
+  assert.ok(rq.links.some(l => l.label === 'for Pat' && l.used_at && l.code === made.code));
+  assert.equal((await env.rpc('st_owner_requests', { p_token: 'nope' })).code, 'ST401');
+  // demo request: filled in inside the room (starts from the details given to open it)
+  const room = (await env.rpc('st_demo_start', LEAD)).body;
+  const demo = { call: (fn, args = {}) => env.rpc(fn, { p_token: room.token, ...args }) };
+  const pre = (await demo.call('st_demo_request_get')).body;
+  assert.equal(pre.restaurant, 'Milly\'s'); assert.equal(pre.zip, '11216'); assert.equal(pre.status, null);
+  const D = { p_restaurant: 'Milly’s Two', p_address: '5 Fulton St, Brooklyn, NY', p_zip: '11216', p_manager: 'Dana', p_phone: '718-555-0100', p_email: null, p_tables_note: '20 tables, 2 bars' };
+  assert.equal((await demo.call('st_demo_request', D)).body.status, 'pending');
+  assert.equal((await demo.call('st_demo_request', { ...D, p_tables_note: '22 tables' })).body.tables_note, '22 tables', 'updated while waiting, not doubled');
+  assert.equal((await env.mgr.call('st_demo_request', D)).code, 'ST403', 'only from the demo');
+  // the room deletes itself; the request is still there to decide
+  await env.db.query(`update st_restaurants set demo_expires = now() - interval '1 minute' where code = 'demo-${room.room}'`);
+  await env.rpc('st_demo_start', LEAD);
+  rq = (await ow.call('st_owner_requests')).body;
+  const mine = rq.requests.find(q => q.room === room.room);
+  assert.equal(mine.status, 'pending'); assert.equal(mine.tables_note, '22 tables');
+  assert.equal(rq.requests.filter(q => q.room === room.room).length, 1);
+  rq = (await ow.call('st_owner_request_decide', { p_id: mine.id, p_approve: true })).body;
+  const ok = rq.requests.find(q => q.id === mine.id);
+  assert.equal(ok.status, 'approved'); assert.match(ok.code, /^st-\d{4}-11216$/); assert.ok(ok.setup_code);
+  assert.equal((await ow.call('st_owner_request_decide', { p_id: mine.id, p_approve: false })).code, 'ST409', 'decided once');
+  // and a denied one
+  const room2 = (await env.rpc('st_demo_start', LEAD)).body;
+  await env.rpc('st_demo_request', { p_token: room2.token, ...D, p_restaurant: 'Nope Cafe' });
+  const q2 = (await ow.call('st_owner_requests')).body.requests.find(q => q.room === room2.room);
+  const after = (await ow.call('st_owner_request_decide', { p_id: q2.id, p_approve: false })).body;
+  assert.equal(after.requests.find(q => q.id === q2.id).status, 'denied');
+  assert.ok(!(await ow.call('st_owner_restaurants')).body.some(r => r.name === 'Nope Cafe'), 'denied makes no restaurant');
+});
+
 test('staff logins end 12 hours after they start', async () => {
   const r = (await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4444', p_side: 'window' })).body;
   const row = (await env.db.query(`select extract(epoch from expires_at - created_at)::int s from st_sessions where token = $1`, [r.token])).rows[0];

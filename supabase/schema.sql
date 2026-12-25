@@ -1649,6 +1649,206 @@ begin
   return st_demo_session(rid);
 end $$;
 
+-- ---------- getting a new restaurant on ServTek ----------
+-- Two ways in, both on the owner screen → requests:
+--  1. A one-time sign-up link the owner makes and sends. Whoever opens it fills in the restaurant and themselves; the
+--     restaurant is made right away (code st-<number>-<zip>) and they go straight on to the setup steps. It works once.
+--  2. "Get ServTek for your restaurant" inside a demo room. It waits for the owner to approve or deny, and stays after the
+--     demo room deletes itself (it keeps no link to the room's data).
+create table if not exists st_join_links (
+  token         text primary key,
+  label         text,
+  created_by    bigint references st_owners(id) on delete set null,
+  created_at    timestamptz not null default now(),
+  expires_at    timestamptz not null default now() + interval '30 days',
+  used_at       timestamptz,
+  restaurant_id bigint references st_restaurants(id) on delete set null
+);
+alter table st_join_links enable row level security;
+
+create table if not exists st_restaurant_requests (
+  id              bigserial primary key,
+  source          text not null default 'demo',
+  demo_room       text,
+  restaurant_name text not null,
+  address         text,
+  zip             text not null,
+  manager_name    text not null,
+  phone           text,
+  email           text,
+  tables_note     text,
+  status          text not null default 'pending' check (status in ('pending', 'approved', 'denied')),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  decided_at      timestamptz,
+  decided_by      bigint references st_owners(id) on delete set null,
+  restaurant_id   bigint references st_restaurants(id) on delete set null,
+  check (phone is not null or email is not null)
+);
+create index if not exists st_restaurant_requests_status on st_restaurant_requests (status, created_at desc);
+alter table st_restaurant_requests enable row level security;
+
+-- the same checks for every "tell us about your restaurant" form; returns the cleaned-up fields
+create or replace function st_clean_restaurant_form(p_restaurant text, p_address text, p_zip text, p_manager text, p_phone text, p_email text)
+returns jsonb language plpgsql as $$
+declare rn text := left(trim(coalesce(p_restaurant, '')), 60); mn text := left(trim(coalesce(p_manager, '')), 40);
+  addr text := nullif(left(regexp_replace(trim(coalesce(p_address, '')), '\s+', ' ', 'g'), 160), '');
+  zp text := trim(coalesce(p_zip, '')); ph text := nullif(trim(coalesce(p_phone, '')), ''); em text := nullif(lower(trim(coalesce(p_email, ''))), '');
+begin
+  if rn = '' then perform st_err('ST400', 'Enter the restaurant name'); end if;
+  if zp !~ '^[0-9]{5}$' then perform st_err('ST400', 'Enter a 5-digit zip code'); end if;
+  if mn = '' then perform st_err('ST400', 'Enter the manager''s name'); end if;
+  if ph is null and em is null then perform st_err('ST400', 'Enter a phone number or an email (or both)'); end if;
+  if ph is not null and (length(ph) > 30 or ph !~ '^[0-9+() .-]{7,30}$') then perform st_err('ST400', 'Enter a phone number (digits, spaces, + - ( ) only)'); end if;
+  if em is not null and (length(em) > 120 or em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$') then perform st_err('ST400', 'Enter an email like name@example.com'); end if;
+  return jsonb_build_object('restaurant', rn, 'address', addr, 'zip', zp, 'manager', mn, 'phone', ph, 'email', em);
+end $$;
+
+-- makes the restaurant (code st-<number>-<zip>, a setup code, the manager as the invitee) and returns it
+create or replace function st_make_restaurant(p_owner bigint, f jsonb, p_how text) returns st_restaurants
+language plpgsql security definer set search_path = public as $$
+declare r st_restaurants;
+begin
+  insert into st_restaurants (code, name, floor, active, setup_code, address, zip, invite_name, invite_email, invited_at)
+    values (st_new_restaurant_code(f->>'zip'), f->>'restaurant', st_default_floor() || jsonb_build_object('timezone', 'America/New_York'), true,
+            st_new_setup_code(), f->>'address', f->>'zip', f->>'manager', f->>'email', now())
+    returning * into r;
+  if p_owner is not null then
+    perform st_owner_note(p_owner, r.id, 'added restaurant', jsonb_build_object('name', r.name, 'how', p_how));
+  end if;
+  return r;
+end $$;
+
+-- owner: make a one-time sign-up link (the label is only for the owner, e.g. who it's for)
+create or replace function st_owner_join_link(p_token text, p_label text default null) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare oid bigint := st_owner_auth(p_token); tok text := encode(gen_random_bytes(18), 'hex');
+begin
+  insert into st_join_links (token, label, created_by) values (tok, nullif(left(trim(coalesce(p_label, '')), 60), ''), oid);
+  return jsonb_build_object('token', tok);
+end $$;
+
+-- owner: requests waiting (and decided), and the sign-up links made in the last 60 days
+create or replace function st_owner_requests(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return jsonb_build_object(
+    'requests', (select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'source', q.source, 'room', q.demo_room, 'restaurant', q.restaurant_name,
+        'address', q.address, 'zip', q.zip, 'manager', q.manager_name, 'phone', q.phone, 'email', q.email, 'tables_note', q.tables_note,
+        'status', q.status, 'at', q.created_at, 'decided_at', q.decided_at, 'code', r.code, 'setup_code', r.setup_code)
+        order by (q.status = 'pending') desc, q.created_at desc), '[]')
+      from (select * from st_restaurant_requests order by created_at desc limit 300) q left join st_restaurants r on r.id = q.restaurant_id),
+    'links', (select coalesce(jsonb_agg(jsonb_build_object('token', l.token, 'label', l.label, 'at', l.created_at, 'expires_at', l.expires_at,
+        'used_at', l.used_at, 'restaurant', r.name, 'code', r.code) order by l.created_at desc), '[]')
+      from st_join_links l left join st_restaurants r on r.id = l.restaurant_id where l.created_at > now() - interval '60 days'));
+end $$;
+
+-- owner: approve (makes the restaurant; then send the manager their setup link) or deny a request
+create or replace function st_owner_request_decide(p_token text, p_id bigint, p_approve boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token); q st_restaurant_requests; r st_restaurants;
+begin
+  select * into q from st_restaurant_requests where id = p_id for update;
+  if q.id is null then perform st_err('ST404', 'Request not found'); end if;
+  if q.status <> 'pending' then perform st_err('ST409', 'This request was already ' || q.status || '.'); end if;
+  if p_approve then
+    r := st_make_restaurant(oid, jsonb_build_object('restaurant', q.restaurant_name, 'address', q.address, 'zip', q.zip,
+      'manager', q.manager_name, 'email', q.email), 'approved demo request');
+    update st_restaurant_requests set status = 'approved', decided_at = now(), decided_by = oid, restaurant_id = r.id where id = q.id;
+  else
+    update st_restaurant_requests set status = 'denied', decided_at = now(), decided_by = oid where id = q.id;
+    perform st_owner_note(oid, null, 'denied request', jsonb_build_object('name', q.restaurant_name));
+  end if;
+  return st_owner_requests(p_token);
+end $$;
+
+-- the one-time link page: is the link still good?
+create or replace function st_join_check(p_link text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ck text := st_client_key(); l st_join_links;
+begin
+  if (select count(*) from st_login_failures where username = ck and failed_at > now() - interval '5 minutes') >= 20 then
+    perform st_err('ST429', 'Too many tries. Wait 5 minutes.');
+  end if;
+  select * into l from st_join_links where token = coalesce(p_link, '');
+  if l.token is null then
+    insert into st_login_failures (username) values (ck);
+    return jsonb_build_object('error', 'ST404', 'message', 'This sign-up link isn’t right. Ask whoever sent it for a new one.');
+  end if;
+  if l.used_at is not null then return jsonb_build_object('error', 'ST409', 'message', 'This sign-up link was already used. If that was you, finish setting up with your setup code.'); end if;
+  if l.expires_at < now() then return jsonb_build_object('error', 'ST410', 'message', 'This sign-up link has expired. Ask whoever sent it for a new one.'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- the one-time link page: makes the restaurant right away and returns its setup code for the setup steps
+create or replace function st_join_submit(p_link text, p_restaurant text, p_address text, p_zip text, p_manager text,
+  p_phone text default null, p_email text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare chk jsonb := st_join_check(p_link); f jsonb; l st_join_links; r st_restaurants;
+begin
+  if chk ? 'error' then return chk; end if;
+  f := st_clean_restaurant_form(p_restaurant, p_address, p_zip, p_manager, p_phone, p_email);
+  select * into l from st_join_links where token = p_link for update;
+  if l.used_at is not null then return jsonb_build_object('error', 'ST409', 'message', 'This sign-up link was already used.'); end if;
+  r := st_make_restaurant(l.created_by, f, 'one-time sign-up link');
+  update st_join_links set used_at = now(), restaurant_id = r.id where token = l.token;
+  insert into st_restaurant_requests (source, restaurant_name, address, zip, manager_name, phone, email, status, decided_at, restaurant_id)
+    values ('link', f->>'restaurant', f->>'address', f->>'zip', f->>'manager', f->>'phone', f->>'email', 'approved', now(), r.id);
+  return jsonb_build_object('setup_code', r.setup_code, 'code', r.code, 'name', r.name);
+end $$;
+
+-- in a demo: this room's request so far (or the details given to open the room, to start from)
+create or replace function st_demo_request_get(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; rm text; q st_restaurant_requests; d st_demo_leads;
+begin
+  select * into a from st_auth(p_token);
+  if not a.demo then perform st_err('ST403', 'Only from the demo'); end if;
+  rm := substring((select code from st_restaurants where id = a.rid) from '^demo-([0-9]{4})$');
+  if rm is not null then
+    select * into q from st_restaurant_requests where demo_room = rm and source = 'demo' and created_at > now() - interval '2 days' order by id desc limit 1;
+    if q.id is not null then
+      return jsonb_build_object('status', q.status, 'restaurant', q.restaurant_name, 'address', q.address, 'zip', q.zip, 'manager', q.manager_name,
+        'phone', q.phone, 'email', q.email, 'tables_note', q.tables_note);
+    end if;
+    select * into d from st_demo_leads d0 where d0.room = rm and d0.created_at > now() - interval '2 days' order by d0.id desc limit 1;
+    if d.id is not null then
+      return jsonb_build_object('status', null, 'restaurant', d.restaurant_name, 'zip', d.zip, 'manager', d.manager_name, 'phone', d.phone, 'email', d.email);
+    end if;
+  end if;
+  return jsonb_build_object('status', null);
+end $$;
+
+-- in a demo: send (or update, while it's still waiting) the request for the owner to approve
+create or replace function st_demo_request(p_token text, p_restaurant text, p_address text, p_zip text, p_manager text,
+  p_phone text default null, p_email text default null, p_tables_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; room text; f jsonb; q st_restaurant_requests; ck text := st_client_key();
+  tn text := nullif(left(trim(coalesce(p_tables_note, '')), 300), '');
+begin
+  select * into a from st_auth(p_token);
+  if not a.demo then perform st_err('ST403', 'Only from the demo'); end if;
+  f := st_clean_restaurant_form(p_restaurant, p_address, p_zip, p_manager, p_phone, p_email);
+  room := substring((select code from st_restaurants where id = a.rid) from '^demo-([0-9]{4})$');
+  if room is not null then
+    select * into q from st_restaurant_requests where demo_room = room and source = 'demo' and created_at > now() - interval '2 days' order by id desc limit 1;
+  end if;
+  if q.id is not null and q.status <> 'pending' then perform st_err('ST409', 'Your request was already ' || q.status || '.'); end if;
+  if q.id is not null then
+    update st_restaurant_requests set restaurant_name = f->>'restaurant', address = f->>'address', zip = f->>'zip', manager_name = f->>'manager',
+      phone = f->>'phone', email = f->>'email', tables_note = tn, updated_at = now() where id = q.id;
+  else
+    if (select count(*) from st_login_failures where username = 'req:' || ck and failed_at > now() - interval '1 day') >= 5 then
+      perform st_err('ST429', 'Too many requests from this device today.');
+    end if;
+    insert into st_restaurant_requests (source, demo_room, restaurant_name, address, zip, manager_name, phone, email, tables_note)
+      values ('demo', room, f->>'restaurant', f->>'address', f->>'zip', f->>'manager', f->>'phone', f->>'email', tn);
+    insert into st_login_failures (username) values ('req:' || ck);
+  end if;
+  return st_demo_request_get(p_token);
+end $$;
+
 -- ---------- push notifications ----------
 -- Phones that turned on alerts get a notification when something needs them, even with ServTek closed or the phone
 -- locked: runners (host needs), the host (runner needs a server), the busser (bar needs), whoever a nudge is for, and
@@ -1915,7 +2115,10 @@ do $$ begin
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
       st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
-      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text), st_owner_demo_leads(text)
+      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text), st_owner_demo_leads(text),
+      st_owner_join_link(text,text), st_owner_requests(text), st_owner_request_decide(text,bigint,boolean),
+      st_join_check(text), st_join_submit(text,text,text,text,text,text,text),
+      st_demo_request_get(text), st_demo_request(text,text,text,text,text,text,text,text)
       to anon, authenticated';
   end if;
 end $$;

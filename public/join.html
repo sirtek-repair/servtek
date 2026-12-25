@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<style>html{background:#0c0c0e;color-scheme:dark}</style><!-- dark from the first frame: no white flash before the styles load or between pages -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="robots" content="noindex">
+<!-- link previews (messages, email, social): a rounded logo card -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ServTek">
+<meta property="og:title" content="ServTek">
+<meta property="og:description" content="Floor service for restaurant staff.">
+<meta property="og:image" content="https://sirtek-repair.github.io/servtek/icons/og-image.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ServTek">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://sirtek-repair.github.io/servtek/icons/og-image.png?v=2">
+<meta name="description" content="Floor service for restaurant staff.">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/app-icon-180.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icons/app-icon-167.png">
+<link rel="apple-touch-icon" sizes="152x152" href="icons/app-icon-152.png">
+<link rel="apple-touch-icon" sizes="120x120" href="icons/app-icon-120.png">
+<link rel="apple-touch-icon" href="icons/app-icon-180.png">
+<title>ServTek · Sign up your restaurant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="css/app.css?v=20261222i">
+</head>
+<body class="login-page">
+<div class="login">
+  <img class="logo-big" src="icons/line-logo.svg" width="64" height="64" alt="">
+  <h1 class="brand">ServTek</h1>
+  <p class="sub">sign up your restaurant</p>
+  <form id="join" class="demo-lead hidden" autocomplete="on" novalidate>
+    <p class="note join-intro">tell us about your restaurant. next you’ll set up your tables, bar and your manager login: about 3 minutes.</p>
+    <input name="restaurant" placeholder="restaurant name" autocomplete="organization" maxlength="60" aria-label="restaurant name">
+    <input name="address" placeholder="street address, city, state" autocomplete="street-address" maxlength="160" aria-label="street address">
+    <input name="zip" placeholder="zip code" autocomplete="postal-code" inputmode="numeric" maxlength="5" aria-label="zip code">
+    <input name="manager" placeholder="manager name" autocomplete="name" maxlength="40" aria-label="manager name">
+    <p class="note demo-contact">phone or email: at least one</p>
+    <input name="phone" type="tel" placeholder="phone" autocomplete="tel" maxlength="30" aria-label="phone">
+    <input name="email" type="email" placeholder="email" autocomplete="email" maxlength="120" aria-label="email">
+    <button class="btn-primary" type="submit">continue to setup</button>
+  </form>
+  <div class="error" id="join-error"></div>
+</div>
+<script src="supabase-config.js?v=20261222i"></script>
+<script src="js/common.js?v=20261222i"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id), link = new URLSearchParams(location.search).get('t') || '';
+  const err = m => { $('join-error').textContent = m || ''; };
+  const fail = e => err(e.network ? 'no connection to ServTek' : e.message);
+  ServTek.rpc('st_join_check', { p_link: link }, { auth: false }).then(() => $('join').classList.remove('hidden'), fail);
+  $('join').addEventListener('submit', async e => {
+    e.preventDefault(); err('');
+    const f = e.target, v = n => f[n].value.trim();
+    if (!v('restaurant')) return err('enter the restaurant name');
+    if (!/^\d{5}$/.test(v('zip'))) return err('enter a 5-digit zip code');
+    if (!v('manager')) return err('enter the manager’s name');
+    if (!v('phone') && !v('email')) return err('enter a phone number or an email (or both)');
+    const btn = f.querySelector('button'); btn.disabled = true;
+    try {
+      const r = await ServTek.rpc('st_join_submit', { p_link: link, p_restaurant: v('restaurant'), p_address: v('address'), p_zip: v('zip'),
+        p_manager: v('manager'), p_phone: v('phone') || null, p_email: v('email') || null }, { auth: false });
+      location.replace(`signup.html?code=${encodeURIComponent(r.setup_code)}`);
+    } catch (x) { btn.disabled = false; fail(x); }
+  });
+})();
+</script>
+</body>
+</html>

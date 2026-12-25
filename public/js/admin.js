@@ -27,6 +27,7 @@
     $('login-view').classList.add('hidden'); $('app').classList.remove('hidden'); document.body.classList.remove('login-page');
     $('who').textContent = me.name; $('me-name').textContent = me.name;
     showTab('restaurants');
+    call('st_owner_requests').then(renderRequests, () => {}); // the waiting-requests count on the tab
   }
   $('login-form').addEventListener('submit', async e => {
     e.preventDefault(); $('login-error').textContent = '';
@@ -51,11 +52,12 @@
   // ---------- tabs ----------
   function showTab(t) {
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['restaurants', 'trends', 'demos', 'log', 'account']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    for (const id of ['restaurants', 'trends', 'requests', 'demos', 'log', 'account']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
     if (t === 'restaurants') { closeRestaurant(); loadOverview(); }
     else if (t === 'trends') loadTrends();
     else if (t === 'log') loadLog();
     else if (t === 'demos') loadDemos();
+    else if (t === 'requests') loadRequests();
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
 
@@ -438,6 +440,59 @@
     el.querySelector('.hit').addEventListener('touchstart', move, { passive: true });
     el.querySelector('.hit').addEventListener('mouseleave', () => { hair.classList.add('hidden'); tip.classList.add('hidden'); });
   }
+
+  // ---------- requests: demo requests to approve, one-time sign-up links ----------
+  const joinLink = tok => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}join.html?t=${encodeURIComponent(tok)}`;
+  const whenShort = at => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  function contactLinks(q, setup) {
+    const msg = setup ? `Hi ${q.manager}, you're approved for ServTek! Set up ${q.restaurant} here (about 3 minutes): ${signupLink(setup)}` : '';
+    return [q.phone ? `<a href="${setup ? `sms:${esc(q.phone.replace(/[^0-9+]/g, ''))}?&body=${encodeURIComponent(msg)}` : `tel:${esc(q.phone.replace(/[^0-9+]/g, ''))}`}">${setup ? 'text setup link' : esc(q.phone)}</a>` : '',
+      q.email ? `<a href="mailto:${esc(q.email)}${setup ? `?subject=${encodeURIComponent('Your ServTek setup link')}&body=${encodeURIComponent(msg)}` : ''}">${setup ? 'email setup link' : esc(q.email)}</a>` : ''].filter(Boolean).join(' · ');
+  }
+  function renderRequests(d) {
+    const pending = d.requests.filter(q => q.status === 'pending'), done = d.requests.filter(q => q.status !== 'pending');
+    $('req-count').textContent = pending.length || ''; $('req-count').classList.toggle('hidden', !pending.length);
+    const card = q => `<div class="req-card${q.status !== 'pending' ? ' decided' : ''}">
+      <div class="rest-head"><b>${esc(q.restaurant)}</b> <span class="muted">${esc(whenShort(q.at))}${q.source === 'demo' ? ` · from demo${q.room ? ' room ' + esc(q.room) : ''}` : ' · sign-up link'}</span>
+        ${q.status === 'approved' ? '<span class="tag ok-tag">approved</span>' : q.status === 'denied' ? '<span class="tag late">denied</span>' : ''}</div>
+      <div class="req-lines"><span>${esc(q.manager)}</span>${q.address ? `<span>${esc(q.address)}</span>` : ''}<span>zip ${esc(q.zip)}</span><span>${contactLinks(q)}</span>
+        ${q.tables_note ? `<span class="muted">“${esc(q.tables_note)}”</span>` : ''}</div>
+      ${q.status === 'pending' ? `<div class="small-row"><button type="button" class="btn-small" data-approve="${q.id}">approve</button><button type="button" class="btn-plain" data-deny="${q.id}">deny</button></div>`
+        : q.status === 'approved' && q.code ? `<div class="req-lines"><span>code <b>${esc(q.code)}</b>${q.setup_code ? ` · setup code <b>${esc(q.setup_code)}</b>` : ' · set up'}</span>
+          ${q.setup_code ? `<span>${contactLinks(q, q.setup_code)} · <a href="#" data-copy="${esc(signupLink(q.setup_code))}">copy setup link</a></span>` : ''}</div>` : ''}
+    </div>`;
+    $('req-list').innerHTML = pending.length ? pending.map(card).join('') : '<p class="note">no requests waiting.</p>';
+    $('req-done').innerHTML = done.length ? done.map(card).join('') : '<p class="note">none yet.</p>';
+    $('link-list').innerHTML = d.links.length ? `<div class="tablewrap"><table class="data"><thead><tr><th>made</th><th>for</th><th>status</th><th></th></tr></thead><tbody>${d.links.map(l =>
+      `<tr><td>${esc(whenShort(l.at))}</td><td>${esc(l.label || '—')}</td>
+       <td>${l.used_at ? `used ${esc(whenShort(l.used_at))}${l.restaurant ? ` · ${esc(l.restaurant)} (${esc(l.code)})` : ''}` : new Date(l.expires_at) < new Date() ? 'expired' : 'not used yet'}</td>
+       <td>${!l.used_at && new Date(l.expires_at) > new Date() ? `<a href="#" data-copy="${esc(joinLink(l.token))}">copy link</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+  }
+  async function loadRequests() {
+    try { renderRequests(await call('st_owner_requests')); } catch (e) { flash(`couldn’t load: ${esc(e.message)}`); }
+  }
+  $('tab-requests').addEventListener('click', async e => {
+    const cp = e.target.closest('[data-copy]');
+    if (cp) { e.preventDefault(); ServTek.copyText(cp.dataset.copy, true).then(() => flash('link copied.', 'ok', 1500), () => {}); return; }
+    const ap = e.target.closest('[data-approve]'), dn = e.target.closest('[data-deny]');
+    if (!ap && !dn) return;
+    const id = +(ap || dn).dataset[ap ? 'approve' : 'deny'];
+    if (dn && !confirm('deny this request? it moves to decided requests.')) return;
+    try {
+      renderRequests(await call('st_owner_request_decide', { p_id: id, p_approve: !!ap }));
+      if (ap) { await loadOverview(); flash('approved: the restaurant is made. send its manager the setup link (in decided requests).', 'ok', 6000); $('tab-requests').querySelector('details.table-view').open = true; }
+      else flash('denied.', 'ok', 1500);
+    } catch (x) { flash(`not done — ${esc(x.message)}`); }
+  });
+  $('link-new').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target;
+    try {
+      const { token } = await call('st_owner_join_link', { p_label: f.label.value });
+      f.reset(); await loadRequests();
+      const url = joinLink(token);
+      ServTek.copyText(url, true).then(() => flash(`link copied: <b>${esc(url)}</b>`, 'ok', 8000), () => flash(`your link: <b>${esc(url)}</b>`, 'ok', 15000));
+    } catch (x) { flash(`not made — ${esc(x.message)}`); }
+  });
 
   // ---------- demo sign-ups ----------
   let demoRows = [];

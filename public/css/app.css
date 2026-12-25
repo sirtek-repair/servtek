@@ -272,6 +272,12 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .topbar .brand { gap: 12px; line-height: 1; padding-right: 4px; }
 .topbar .page-title { margin-left: 2px; }
 .demo-tag { background: var(--amber); color: #0c0c0e; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; letter-spacing: .04em; }
+.demo-get { background: none; border: 1px solid #a3823f; color: #c4a262; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; min-height: 0; margin-left: 6px; cursor: pointer; white-space: nowrap; }
+.overlay-box .demo-get-big { margin-top: 10px; border-color: #a3823f; color: #c4a262; }
+.overlay-box .demo-lead { display: grid; gap: 10px; }
+.overlay-box .demo-lead input, .overlay-box .demo-lead textarea { margin: 0; }
+.overlay-box .demo-lead .demo-contact { margin: 4px 0 -2px; }
+.overlay-box .demo-lead textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .wifi-btn { background-color: var(--slate); background-image: var(--slate-shimmer); padding: 9px 12px; font-size: 13px; font-weight: 600; border: 1px solid #5f7d93; border-radius: 10px; color: #0c0c0e; }
 /* smaller account buttons */
 .small-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
@@ -768,3 +774,13 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .setup-ok { color: var(--slate); font-weight: 700; white-space: nowrap; }
 .setup-skip { margin-top: 14px; width: 100%; }
 .setup-skip-note { text-align: center; margin: 6px 0 0; }
+
+/* owner → requests */
+.req-count { background: #a3823f; color: #0c0c0e; border-radius: 999px; font-size: 11px; font-weight: 700; padding: 1px 7px; margin-left: 4px; }
+.req-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+.req-card.decided { opacity: .9; }
+.req-lines { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; font-size: 14px; text-transform: none; }
+.req-card .small-row { display: flex; gap: 10px; }
+.ok-tag { background: #7C9AB0; color: #0c0c0e; }
+.req-card .rest-head b, .req-lines, .req-lines b, .demo-lead input, .demo-lead textarea { text-transform: none; }
+.nt { text-transform: none; }

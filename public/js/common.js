@@ -142,6 +142,51 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   })();
 
+  // In a demo: "get ServTek for your restaurant". The owner sees it under requests and approves or denies it, even after the
+  // demo room has deleted itself. Starts from the details given to open the room; can be changed while it's still waiting.
+  ServTek.openDemoRequest = async function () {
+    const esc = ServTek.esc;
+    let cur = {}; try { cur = await ServTek.rpc('st_demo_request_get') || {}; } catch {}
+    document.getElementById('demo-request')?.remove();
+    const el = document.createElement('div'); el.className = 'overlay'; el.id = 'demo-request';
+    const sent = cur.status === 'pending', done = cur.status === 'approved' || cur.status === 'denied';
+    const inp = (n, ph, extra = '') => `<input name="${n}" placeholder="${ph}" value="${esc(cur[n] || '')}" aria-label="${ph}" ${extra}>`;
+    el.innerHTML = `<div class="overlay-box"><h2>get <span class="nt">ServTek</span> for your restaurant</h2>
+      ${done ? `<p class="note">your request was ${esc(cur.status)}. ${cur.status === 'approved' ? 'check your email or phone for your setup link.' : ''}</p>`
+      : `<p class="note demo-tip">${sent ? 'your request is in. we’ll be in touch with your setup link. you can still change it below.' : 'send us your details and we’ll set your restaurant up. you’ll get a link to set up your tables, bar and manager login.'}</p>
+      <form class="demo-lead" novalidate>
+        ${inp('restaurant', 'restaurant name', 'maxlength="60" autocomplete="organization"')}
+        ${inp('address', 'street address, city, state', 'maxlength="160" autocomplete="street-address"')}
+        ${inp('zip', 'zip code', 'maxlength="5" inputmode="numeric" autocomplete="postal-code"')}
+        ${inp('manager', 'manager name', 'maxlength="40" autocomplete="name"')}
+        <p class="note demo-contact">phone or email: at least one</p>
+        ${inp('phone', 'phone', 'type="tel" maxlength="30" autocomplete="tel"')}
+        ${inp('email', 'email', 'type="email" maxlength="120" autocomplete="email"')}
+        <textarea name="tables_note" rows="2" maxlength="300" placeholder="anything else? e.g. 25 tables, 2 bars, a patio (optional)" aria-label="notes">${esc(cur.tables_note || '')}</textarea>
+        <div class="error" id="dr-error"></div>
+        <button type="submit" class="btn-primary">${sent ? 'update my request' : 'send request'}</button>
+      </form>`}
+      <button type="button" class="btn-plain" data-close>close</button></div>`;
+    document.body.appendChild(el);
+    el.querySelector('[data-close]').onclick = () => el.remove();
+    const f = el.querySelector('form'); if (!f) return;
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = n => f[n].value.trim(), err = m => { el.querySelector('#dr-error').textContent = m; };
+      if (!v('restaurant')) return err('enter the restaurant name');
+      if (!/^\d{5}$/.test(v('zip'))) return err('enter a 5-digit zip code');
+      if (!v('manager')) return err('enter the manager’s name');
+      if (!v('phone') && !v('email')) return err('enter a phone number or an email (or both)');
+      try {
+        await ServTek.rpc('st_demo_request', { p_restaurant: v('restaurant'), p_address: v('address'), p_zip: v('zip'), p_manager: v('manager'),
+          p_phone: v('phone') || null, p_email: v('email') || null, p_tables_note: v('tables_note') || null });
+        el.querySelector('.overlay-box').innerHTML = `<h2>request sent</h2><p class="note demo-tip">thanks! we’ll review it and send your setup link to ${esc(v('email') || v('phone'))}. keep exploring the demo in the meantime.</p>
+          <button type="button" class="btn-primary" data-close>back to the demo</button>`;
+        el.querySelector('[data-close]').onclick = () => el.remove();
+      } catch (x) { err(x.network ? 'no connection to ServTek' : x.message); }
+    });
+  };
+
   // Version at the bottom of every page, with the month and day it was published (from version.json, written on each
   // publish), e.g. "ServTek v1.131 · Dec 24". Only the owner, signed in on the owner screen, can tap it for the update history.
   (function () {
@@ -230,7 +275,8 @@
     const title = document.querySelector('.topbar .page-title');
     if (title) title.classList.toggle('hidden', multi && me.role !== 'bartender'); // the bar always names its side, even for managers
     if (me.demo && !document.querySelector('.demo-tag')) {
-      document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span>');
+      document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span><button type="button" class="demo-get">get <span class="nt">ServTek</span></button>');
+      document.querySelector('.topbar .demo-get')?.addEventListener('click', () => ServTek.openDemoRequest());
     }
     // Tapping your name opens a small menu: Admin (managers), Team, Settings, Log Out.
     const who = document.getElementById('who');
@@ -517,12 +563,13 @@
                <p class="note demo-tip">testing on several devices? on each one tap <b>try the demo</b> → join, enter <b>${room}</b>, and open a different screen:
                a runner on one phone, the bar on an ipad, the host on another. what one sends shows up on the others, just like a real shift.</p>`
             : `<p class="note demo-tip">testing on several devices? log in to the demo on each one and open a different screen.</p>`;
-        })() : ''}
+        })() + '<button type="button" class="btn-plain demo-get-big" data-demo-get>get <span class="nt">ServTek</span> for your restaurant</button>' : ''}
         <div class="error" id="dash-error"></div>
         ${askSide ? (startAtSide && !required ? '<button type="button" class="btn-plain" data-close>cancel</button>' : '<button type="button" class="btn-plain" data-back>back</button>')
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}
       </div>`;
     };
+    el.addEventListener('click', e => { if (e.target.closest('[data-demo-get]')) { e.stopPropagation(); ServTek.openDemoRequest(); } });
     let shownAt = 0;
     const drawn = draw; draw = askSide => { drawn(askSide); shownAt = Date.now(); };
     draw(!!startAtSide);
