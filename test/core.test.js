@@ -822,6 +822,9 @@ test('demo rooms need the restaurant, manager, zip and a phone or email; the det
   await env.rpc('st_demo_start', LEAD);
   assert.equal((await env.db.query(`select count(*)::int n from st_restaurants where code = 'demo-${a.room}'`)).rows[0].n, 0, 'room deleted');
   assert.equal((await env.db.query(`select count(*)::int n from st_demo_leads where room = $1`, [a.room])).rows[0].n, 1, 'details kept');
+  const seen = (await env.owner.call('st_owner_demo_leads')).body;
+  assert.ok(seen.some(d => d.restaurant === 'Lead Test Bistro' && d.email === 'owner@example.com' && d.zip === '11216'), 'owner sees who opened a demo');
+  assert.equal((await env.rpc('st_owner_demo_leads', { p_token: 'nope' })).code, 'ST401', 'only the owner');
 });
 
 test('staff logins end 12 hours after they start', async () => {

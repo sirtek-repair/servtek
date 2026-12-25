@@ -51,10 +51,11 @@
   // ---------- tabs ----------
   function showTab(t) {
     document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    for (const id of ['restaurants', 'trends', 'log', 'account']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
+    for (const id of ['restaurants', 'trends', 'demos', 'log', 'account']) $(`tab-${id}`).classList.toggle('hidden', id !== t);
     if (t === 'restaurants') { closeRestaurant(); loadOverview(); }
     else if (t === 'trends') loadTrends();
     else if (t === 'log') loadLog();
+    else if (t === 'demos') loadDemos();
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
 
@@ -436,6 +437,29 @@
     el.querySelector('.hit').addEventListener('touchstart', move, { passive: true });
     el.querySelector('.hit').addEventListener('mouseleave', () => { hair.classList.add('hidden'); tip.classList.add('hidden'); });
   }
+
+  // ---------- demo sign-ups ----------
+  let demoRows = [];
+  async function loadDemos() {
+    try {
+      demoRows = await call('st_owner_demo_leads');
+      const when = at => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      $('demos').innerHTML = demoRows.length ? `<p class="note">${demoRows.length} sign-up${demoRows.length === 1 ? '' : 's'} · <button type="button" class="btn-small slate" id="demos-csv">download CSV</button></p>
+        <div class="tablewrap"><table class="data"><thead><tr><th>when</th><th>restaurant</th><th>manager</th><th>zip</th><th>phone</th><th>email</th></tr></thead><tbody>${demoRows.map(d =>
+          `<tr><td>${esc(when(d.at))}</td><td>${esc(d.restaurant)}</td><td>${esc(d.manager)}</td><td>${esc(d.zip)}</td>
+           <td>${d.phone ? `<a href="tel:${esc(d.phone.replace(/[^0-9+]/g, ''))}">${esc(d.phone)}</a>` : '—'}</td>
+           <td>${d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : '—'}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="note">nobody has started a demo yet.</p>';
+    } catch (e) { flash(`couldn’t load: ${esc(e.message)}`); }
+  }
+  $('demos').addEventListener('click', e => {
+    if (!e.target.closest('#demos-csv')) return;
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [['when', 'restaurant', 'manager', 'zip', 'phone', 'email'].join(',')]
+      .concat(demoRows.map(d => [d.at, d.restaurant, d.manager, d.zip, d.phone, d.email].map(q).join(','))).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `servtek-demo-signups-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
 
   // ---------- change log ----------
   async function loadLog() {

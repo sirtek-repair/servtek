@@ -1524,6 +1524,16 @@ begin
           join st_owners o on o.id = l.owner_id left join st_restaurants r on r.id = l.restaurant_id);
 end $$;
 
+-- Owner screen → demo sign-ups: who started a demo room, newest first (kept after the rooms delete themselves).
+create or replace function st_owner_demo_leads(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare oid bigint := st_owner_auth(p_token);
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('at', d.created_at, 'restaurant', d.restaurant_name, 'manager', d.manager_name,
+            'zip', d.zip, 'phone', d.phone, 'email', d.email, 'room', d.room) order by d.created_at desc), '[]')
+          from (select * from st_demo_leads order by created_at desc limit 1000) d);
+end $$;
+
 -- ---------- demo account ----------
 -- PIN "demo". Opens every dashboard, but only sees requests sent from the demo account, no real staff, no real reports.
 -- It lives in the demo restaurant (code demo), so it can never see a real restaurant.
@@ -1892,7 +1902,7 @@ do $$ begin
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
       st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
-      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text)
+      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text), st_owner_demo_leads(text)
       to anon, authenticated';
   end if;
 end $$;
