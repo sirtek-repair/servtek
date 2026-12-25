@@ -151,7 +151,7 @@
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'demo-request';
     const sent = cur.status === 'pending', done = cur.status === 'approved' || cur.status === 'denied';
     const inp = (n, ph, extra = '') => `<input name="${n}" placeholder="${ph}" value="${esc(cur[n] || '')}" aria-label="${ph}" ${extra}>`;
-    el.innerHTML = `<div class="overlay-box"><h2 class="nt">Get ServTek for your restaurant</h2>
+    el.innerHTML = `<div class="overlay-box"><h2 class="nt demo-req-title">Get <span class="st-word gold">ServTek</span> for <em>Your Restaurant</em></h2>
       ${done ? `<p class="note">your request was ${esc(cur.status)}. ${cur.status === 'approved' ? 'check your email or phone for your setup link.' : ''}</p>`
       : `<p class="note demo-tip">${sent ? 'your request is in. we’ll be in touch with your setup link. you can still change it below.' : 'send us your details and we’ll set your restaurant up. you’ll get a link to set up your tables, bar and manager login.'}</p>
       <form class="demo-lead" novalidate>
@@ -186,6 +186,39 @@
       } catch (x) { err(x.network ? 'no connection to ServTek' : x.message); }
     });
   };
+
+  // The name "ServTek" always shows in the logo's font (Georgia) and with its capitals, wherever it's written on screen,
+  // including text drawn later. Typing boxes, lists and the logo itself are left as they are.
+  (function () {
+    const RX = /servtek/i, SKIP = 'INPUT,TEXTAREA,SELECT,OPTION,SCRIPT,STYLE,NOSCRIPT,svg,TITLE';
+    const skip = el => !el || el.closest(`${SKIP},.brand,.st-word,[contenteditable]`);
+    function wrap(root) {
+      if (!root) return;
+      if (root.nodeType === 3) { if (RX.test(root.nodeValue)) one(root); return; }
+      if (root.nodeType !== 1 || skip(root)) return;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => (RX.test(n.nodeValue) && !skip(n.parentElement) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      const found = []; let n; while ((n = walker.nextNode())) found.push(n);
+      found.forEach(one);
+    }
+    function one(node) {
+      if (!node.parentNode || skip(node.parentElement)) return;
+      const parts = node.nodeValue.split(/(servtek)/i);
+      if (parts.length < 2) return;
+      const frag = document.createDocumentFragment();
+      parts.forEach((t, i) => {
+        if (i % 2) { const sp = document.createElement('span'); sp.className = 'st-word'; sp.textContent = 'ServTek'; frag.appendChild(sp); }
+        else if (t) frag.appendChild(document.createTextNode(t));
+      });
+      node.parentNode.replaceChild(frag, node);
+    }
+    const start = () => {
+      wrap(document.body);
+      new MutationObserver(list => { for (const m of list) {
+        if (m.type === 'characterData') wrap(m.target); else m.addedNodes.forEach(wrap);
+      } }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
 
   // Version at the bottom of every page, with the month and day it was published (from version.json, written on each
   // publish), e.g. "ServTek v1.131 · Dec 24". Only the owner, signed in on the owner screen, can tap it for the update history.

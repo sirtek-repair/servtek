@@ -786,3 +786,7 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .ok-tag { background: #7C9AB0; color: #0c0c0e; }
 .req-card .rest-head b, .req-lines, .req-lines b, .demo-lead input, .demo-lead textarea { text-transform: none; }
 .nt { text-transform: none; }
+/* the name ServTek, wherever it's written: the logo's font and capitals */
+.st-word { font-family: Georgia, 'Times New Roman', serif; text-transform: none; letter-spacing: .01em; font-weight: normal; font-size: 1.08em; }
+.st-word.gold { color: #c4a262; }
+.demo-req-title em { font-style: italic; }
