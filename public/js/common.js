@@ -151,7 +151,7 @@
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'demo-request';
     const sent = cur.status === 'pending', done = cur.status === 'approved' || cur.status === 'denied';
     const inp = (n, ph, extra = '') => `<input name="${n}" placeholder="${ph}" value="${esc(cur[n] || '')}" aria-label="${ph}" ${extra}>`;
-    el.innerHTML = `<div class="overlay-box"><h2 class="nt demo-req-title">Get <span class="st-word gold">ServTek</span> for <em>Your Restaurant</em></h2>
+    el.innerHTML = `<div class="overlay-box"><h2 class="nt demo-req-title">Get <span class="st-word gold">ServTek</span> for <em>Your Restaurant</em>.</h2>
       ${done ? `<p class="note">your request was ${esc(cur.status)}. ${cur.status === 'approved' ? 'check your email or phone for your setup link.' : ''}</p>`
       : `<p class="note demo-tip">${sent ? 'your request is in. we’ll be in touch with your setup link. you can still change it below.' : 'send us your details and we’ll set your restaurant up. you’ll get a link to set up your tables, bar and manager login.'}</p>
       <form class="demo-lead" novalidate>
