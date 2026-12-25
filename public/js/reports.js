@@ -424,42 +424,6 @@ ${hasDetail ? csv : '(no requests in this period)'}
     return lines.join('\n') + '\n';
   }
 
-  // "Copy for Claude" on the whole-team card: a detailed team-level analysis prompt plus the team numbers (no per-person data).
-  function teamPrompt(rec, data, { label = 'the last 7 nights', restaurant = null } = {}) {
-    const cap = t => t[0].toUpperCase() + t.slice(1);
-    const team = { ...data }; delete team.people; delete team.senders;
-    return `You are a senior restaurant operations analyst. I'm the manager${restaurant ? ` of ${restaurant}` : ''} and I want a detailed, team-level analysis of how my floor ran over ${label}, so I know exactly what to fix in the operation (not individual coaching — I handle that separately).
-
-ABOUT THE DATA
-ServTek is the app my staff use to hand work to each other, and every hand-off is timed:
-- making drinks: a busser asks the bar for drinks; the bartender makes them and taps Done.
-- bar supplies: the bar asks a busser for supplies (ice, fruit, glassware…); the busser brings them.
-- runner → host requests: a runner asks the host for help; the host dispatches someone, then it's done.
-- errands from the host: the host or a manager sends a runner; the runner taps On My Way, then Done.
-Target: done within 5:00; a request goes red (late) after ${Math.round((data.targets?.goes_red_after_sec || 180) / 60)}:00. Times in the data are seconds — write them as m:ss. There is no guest information.
-
-ServTek's own summary of the whole team:
-${rec.team.length ? rec.team.map(t => `- ${cap(t)}`).join('\n') : '- Nothing flagged; the floor was on track.'}
-
-WHAT I NEED — use these headings, quote the exact numbers behind every point, use only this data, and say "too few to judge" where there are fewer than 5 requests.
-1. Headline — 4–6 bullets: volume, average and slowest-10% time, % on time, late and nudged counts, minutes lost over target, and the trend across the nights.
-2. Night by night — a table of every night (requests, average, on-time %, late, nudged) and what made the best and worst nights different.
-3. Where the time goes — rank every job, hour block, bar side, section and item by minutes lost over target. Include a job × hour-block breakdown (use by_job_and_hour_block) and point out the exact combinations that break down.
-4. Root causes — for each of the top problems: the evidence, the most likely cause (volume spike, staffing, prep/stock, station setup, hand-off delay between host and runner, slow items), and how confident you are.
-5. Fixes — for each root cause: a concrete fix (who covers what and when, prep and par levels before service, station setup, batching, when to call in help), the owner (bartender, busser, host, runners, manager), and the expected effect in minutes saved.
-6. Staffing by time of night — based on requests per hour block and how times rise with volume, where I'm short and where I'm covered.
-7. Prep list — the items to stock, prep or batch before each service, from the most-requested and slowest items.
-8. Watch list — things that aren't failing yet but are borderline or trending the wrong way.
-9. Graphs — build an interactive dashboard artifact: nightly average and on-time % (with the 5:00 target), requests and average time by hour block, a job × hour-block heat map, slowest and most-requested items, and bar sides compared. Label every axis; use only these numbers.
-10. Next 7 days — the 3 changes that would save the most minutes, with a measurable target for each (e.g. "7–9 on-time from 65% to 85%").
-11. Pre-shift huddle — a 1-minute script I can read to the team tonight (positive, no names).
-12. Questions for me — what would make this sharper (staffing levels, menu changes, events, new hires), and what else ServTek should track.
-
-TEAM DATA (JSON):
-${JSON.stringify(team)}
-`;
-  }
-
-  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, teamPrompt, JOBS };
+  const api = { localParts, nightOf, hourBlockOf, localTime, nightRange, stats, median, percentile, nightRows, report, requestsCsv, reportCsv, minutesUp, coaching, aiPackage, recommendations, recommendationsText, JOBS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ServTekReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -134,9 +134,6 @@ test('team recommendations: a slow person gets coaching with numbers, a note and
   assert.ok(ace.note.includes('great work'));
   assert.equal(nw.note, null);
   assert.ok(rec.team.some(x => x.startsWith('7–9 is the slowest stretch')));
-  const prompt = R.teamPrompt(rec, { ...data, people: [{ name: 'Dana Smith' }], senders: [] }, { label: 'last week', restaurant: "Milly's" });
-  for (const part of ['Where the time goes', 'Root causes', 'Fixes', 'Staffing by time of night', 'Prep list', 'Pre-shift huddle', 'TEAM DATA (JSON):', '7–9 is the slowest stretch']) assert.ok(prompt.includes(part), part);
-  assert.ok(!prompt.includes('Dana'), 'team prompt has no per-person data');
   const teamOnly = R.recommendationsText(rec, { label: 'this week', restaurant: "Milly's", people: false });
   assert.ok(teamOnly.startsWith("Team recommendations · Milly's · this week") && teamOnly.includes('• 7–9 is the slowest stretch') && !teamOnly.includes('Dana'));
   const all = R.recommendationsText(rec, { label: 'this week' });
