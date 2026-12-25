@@ -1612,7 +1612,7 @@ begin
     if tries > 50 then perform st_err('ST429', 'The demo is busy right now. Try again later.'); end if;
   end loop;
   insert into st_restaurants (code, name, floor, wifi, is_demo, demo_expires)
-    select 'demo-' || room, name, floor, wifi, true, now() + interval '1 day' from st_restaurants where code = 'demo'
+    select 'demo-' || room, rn, floor, wifi, true, now() + interval '1 day' from st_restaurants where code = 'demo'
     returning id into rid;
   insert into st_staff (display_name, role, dashboards, pin_hash, is_demo, restaurant_id)
     values ('Demo', 'manager', array['manager'], crypt(encode(gen_random_bytes(16), 'hex'), gen_salt('bf')), true, rid);

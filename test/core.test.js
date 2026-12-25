@@ -815,6 +815,7 @@ test('demo rooms need the restaurant, manager, zip and a phone or email; the det
   await env.db.query('delete from st_login_failures');
   const a = (await env.rpc('st_demo_start', { ...LEAD, p_restaurant: 'Lead Test Bistro', p_phone: null, p_email: 'Owner@Example.com' })).body;
   assert.match(a.room, /^\d{4}$/);
+  assert.equal(a.user.restaurant.name, 'Lead Test Bistro', 'the room is named after their restaurant');
   const row = (await env.db.query(`select * from st_demo_leads where room = $1`, [a.room])).rows[0];
   assert.equal(row.restaurant_name, 'Lead Test Bistro'); assert.equal(row.manager_name, 'Dana'); assert.equal(row.zip, '11216');
   assert.equal(row.email, 'owner@example.com'); assert.equal(row.phone, null);
