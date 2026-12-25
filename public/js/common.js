@@ -151,7 +151,7 @@
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'demo-request';
     const sent = cur.status === 'pending', done = cur.status === 'approved' || cur.status === 'denied';
     const inp = (n, ph, extra = '') => `<input name="${n}" placeholder="${ph}" value="${esc(cur[n] || '')}" aria-label="${ph}" ${extra}>`;
-    el.innerHTML = `<div class="overlay-box"><h2>get <span class="nt">ServTek</span> for your restaurant</h2>
+    el.innerHTML = `<div class="overlay-box"><h2 class="nt">Get ServTek for your restaurant</h2>
       ${done ? `<p class="note">your request was ${esc(cur.status)}. ${cur.status === 'approved' ? 'check your email or phone for your setup link.' : ''}</p>`
       : `<p class="note demo-tip">${sent ? 'your request is in. we’ll be in touch with your setup link. you can still change it below.' : 'send us your details and we’ll set your restaurant up. you’ll get a link to set up your tables, bar and manager login.'}</p>
       <form class="demo-lead" novalidate>
@@ -275,7 +275,7 @@
     const title = document.querySelector('.topbar .page-title');
     if (title) title.classList.toggle('hidden', multi && me.role !== 'bartender'); // the bar always names its side, even for managers
     if (me.demo && !document.querySelector('.demo-tag')) {
-      document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span><button type="button" class="demo-get">get <span class="nt">ServTek</span></button>');
+      document.querySelector('.topbar .brand')?.insertAdjacentHTML('afterend', '<span class="demo-tag">demo</span><button type="button" class="demo-get nt">Get ServTek</button>');
       document.querySelector('.topbar .demo-get')?.addEventListener('click', () => ServTek.openDemoRequest());
     }
     // Tapping your name opens a small menu: Admin (managers), Team, Settings, Log Out.
@@ -563,7 +563,7 @@
                <p class="note demo-tip">testing on several devices? on each one tap <b>try the demo</b> → join, enter <b>${room}</b>, and open a different screen:
                a runner on one phone, the bar on an ipad, the host on another. what one sends shows up on the others, just like a real shift.</p>`
             : `<p class="note demo-tip">testing on several devices? log in to the demo on each one and open a different screen.</p>`;
-        })() + '<button type="button" class="btn-plain demo-get-big" data-demo-get>get <span class="nt">ServTek</span> for your restaurant</button>' : ''}
+        })() + '<button type="button" class="btn-plain demo-get-big" data-demo-get><span class="nt">Get ServTek</span> for your restaurant</button>' : ''}
         <div class="error" id="dash-error"></div>
         ${askSide ? (startAtSide && !required ? '<button type="button" class="btn-plain" data-close>cancel</button>' : '<button type="button" class="btn-plain" data-back>back</button>')
           : required ? '<button type="button" class="btn-plain" data-logout>log out</button>' : '<button type="button" class="btn-plain" data-close>close</button>'}

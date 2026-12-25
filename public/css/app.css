@@ -272,7 +272,9 @@ b.name { text-transform: none; font-weight: 600; color: var(--text); }
 .topbar .brand { gap: 12px; line-height: 1; padding-right: 4px; }
 .topbar .page-title { margin-left: 2px; }
 .demo-tag { background: var(--amber); color: #0c0c0e; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; letter-spacing: .04em; }
-.demo-get { background: none; border: 1px solid #a3823f; color: #c4a262; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; min-height: 0; margin-left: 6px; cursor: pointer; white-space: nowrap; }
+.demo-get { background: none; border: 1px solid #a3823f; color: #c4a262; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px; min-height: 0; margin-left: auto; cursor: pointer; white-space: nowrap; }
+/* on wide screens everything after the brand sits together on the right; on phones the name and dashboards wrap to their own row */
+@media (min-width: 760px) { .topbar:has(.demo-get) .who { margin-left: 0; } }
 .overlay-box .demo-get-big { margin-top: 10px; border-color: #a3823f; color: #c4a262; }
 .overlay-box .demo-lead { display: grid; gap: 10px; }
 .overlay-box .demo-lead input, .overlay-box .demo-lead textarea { margin: 0; }
