@@ -1560,10 +1560,34 @@ begin
     'user', st_user_json(sid, null, null));
 end $$;
 
-create or replace function st_demo_start() returns jsonb
+-- Who tried the demo: asked before a room opens and kept after the room deletes itself (no link to the room's data).
+create table if not exists st_demo_leads (
+  id              bigserial primary key,
+  room            text,
+  restaurant_name text not null,
+  manager_name    text not null,
+  zip             text not null,
+  phone           text,
+  email           text,
+  created_at      timestamptz not null default now(),
+  check (phone is not null or email is not null)
+);
+create index if not exists st_demo_leads_created on st_demo_leads (created_at desc);
+alter table st_demo_leads enable row level security;
+
+drop function if exists st_demo_start();
+create or replace function st_demo_start(p_restaurant text, p_manager text, p_zip text, p_phone text default null, p_email text default null) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare ck text := st_client_key(); room text; rid bigint; tries int := 0;
+  rn text := left(trim(coalesce(p_restaurant, '')), 80); mn text := left(trim(coalesce(p_manager, '')), 60);
+  zp text := trim(coalesce(p_zip, '')); ph text := nullif(trim(coalesce(p_phone, '')), ''); em text := nullif(lower(trim(coalesce(p_email, ''))), '');
 begin
+  if rn = '' then perform st_err('ST400', 'Enter the restaurant name'); end if;
+  if mn = '' then perform st_err('ST400', 'Enter the manager''s name'); end if;
+  if zp !~ '^[0-9]{5}(-[0-9]{4})?$' then perform st_err('ST400', 'Enter a 5-digit zip code'); end if;
+  if ph is null and em is null then perform st_err('ST400', 'Enter a phone number or an email (or both)'); end if;
+  if ph is not null and (length(ph) > 30 or ph !~ '^[0-9+() .-]{7,30}$') then perform st_err('ST400', 'Enter a phone number (digits, spaces, + - ( ) only)'); end if;
+  if em is not null and (length(em) > 120 or em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$') then perform st_err('ST400', 'Enter an email like name@example.com'); end if;
   perform st_demo_purge();
   if (select count(*) from st_login_failures where username = 'demo:' || ck and failed_at > now() - interval '1 hour') >= 10 then
     perform st_err('ST429', 'Too many demo rooms from this device. Join one you already started, or try again in an hour.');
@@ -1582,6 +1606,7 @@ begin
     returning id into rid;
   insert into st_staff (display_name, role, dashboards, pin_hash, is_demo, restaurant_id)
     values ('Demo', 'manager', array['manager'], crypt(encode(gen_random_bytes(16), 'hex'), gen_salt('bf')), true, rid);
+  insert into st_demo_leads (room, restaurant_name, manager_name, zip, phone, email) values (room, rn, mn, zp, ph, em);
   insert into st_login_failures (username) values ('demo:' || ck);
   return st_demo_session(rid);
 end $$;
@@ -1861,7 +1886,7 @@ do $$ begin
       st_staff_list(text),
       st_staff_save(text,bigint,text,text[],text,boolean), st_change_pin(text,text), st_nudge(text,bigint),
       st_wifi(text), st_wifi_save(text,text,text,text), st_floor(text), st_floor_save(text,jsonb), st_restaurant_public(text),
-      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text), st_demo_start(), st_demo_join(text),
+      st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text), st_demo_start(text,text,text,text,text), st_demo_join(text),
       st_push_subscribe(text,text,text,text), st_push_unsubscribe(text,text), st_push_public_key(), st_push_test(text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),

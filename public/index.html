@@ -114,13 +114,22 @@
   <div id="demo-view" class="hidden">
     <h2>try the demo</h2>
     <p class="note">the demo is a private room with sample tables and every screen. nothing you do there touches a real restaurant, and the room deletes itself after a day.</p>
-    <button class="btn-primary" type="button" id="demo-start">start a demo room</button>
+    <form id="demo-start-form" class="demo-lead" autocomplete="on" novalidate>
+      <input name="restaurant" placeholder="restaurant name" autocomplete="organization" maxlength="80" aria-label="restaurant name" required>
+      <input name="manager" placeholder="manager name" autocomplete="name" maxlength="60" aria-label="manager name" required>
+      <input name="zip" placeholder="restaurant zip code" autocomplete="postal-code" inputmode="numeric" maxlength="10" aria-label="restaurant zip code" required>
+      <p class="note demo-contact">phone or email: at least one</p>
+      <input name="phone" type="tel" placeholder="phone" autocomplete="tel" maxlength="30" aria-label="phone">
+      <input name="email" type="email" placeholder="email" autocomplete="email" maxlength="120" aria-label="email">
+      <button class="btn-primary" type="submit" id="demo-start">start a demo room</button>
+      <p class="note demo-privacy">we only use this to follow up about ServTek.</p>
+    </form>
+    <div class="error" id="demo-error"></div>
     <p class="note demo-or">testing on more than one device? start a room on the first one, then join it on the others with its room number.</p>
     <form id="demo-join" class="demo-join" autocomplete="off">
       <input id="room" placeholder="room number" inputmode="numeric" maxlength="4" pattern="[0-9]*" aria-label="room number">
       <button type="submit" class="btn-plain">join</button>
     </form>
-    <div class="error" id="demo-error"></div>
     <button type="button" class="btn-plain" id="demo-back">back</button>
   </div>
   <div id="side-pick" class="hidden">
@@ -257,7 +266,15 @@
       ServTek.openDashboardPicker(r.user, true);
     } catch (e) { $('demo-error').textContent = e.network ? 'no connection to ServTek' : e.message; }
   }
-  $('demo-start').addEventListener('click', () => enterDemo('st_demo_start', {}));
+  $('demo-start-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const f = e.target, v = n => f[n].value.trim(), err = m => { $('demo-error').textContent = m; };
+    if (!v('restaurant')) return err('enter the restaurant name');
+    if (!v('manager')) return err('enter the manager’s name');
+    if (!/^\d{5}(-\d{4})?$/.test(v('zip'))) return err('enter a 5-digit zip code');
+    if (!v('phone') && !v('email')) return err('enter a phone number or an email (or both)');
+    enterDemo('st_demo_start', { p_restaurant: v('restaurant'), p_manager: v('manager'), p_zip: v('zip'), p_phone: v('phone') || null, p_email: v('email') || null });
+  });
   $('demo-join').addEventListener('submit', e => {
     e.preventDefault();
     if (!/^\d{4}$/.test($('room').value.trim())) { $('demo-error').textContent = 'the room number is 4 digits'; return; }

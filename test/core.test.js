@@ -770,11 +770,12 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   assert.equal((await env.rpc('st_signup_check', { p_setup: fresh })).body.code, 'hal');
 });
 
+const LEAD = { p_restaurant: 'Milly\'s', p_manager: 'Dana', p_zip: '11216', p_phone: '718-555-0100', p_email: null };
 test('demo rooms: each "try the demo" is a private room other devices can join; rooms delete themselves', async () => {
-  const a = (await env.rpc('st_demo_start', {})).body;
+  const a = (await env.rpc('st_demo_start', LEAD)).body;
   assert.match(a.room, /^\d{4}$/); assert.ok(a.token); assert.equal(a.user.demo, true);
   assert.equal(a.user.restaurant.code, `demo-${a.room}`);
-  const b = (await env.rpc('st_demo_start', {})).body;
+  const b = (await env.rpc('st_demo_start', LEAD)).body;
   assert.notEqual(a.room, b.room);
   // a second device joins room a and opens the bar; the first sends a drink from the busser screen
   const j = (await env.rpc('st_demo_join', { p_room: a.room })).body;
@@ -797,10 +798,30 @@ test('demo rooms: each "try the demo" is a private room other devices can join; 
   assert.ok(list.find(r => r.code === 'demo').demo_rooms >= 2);
   // a day later the room is gone, with its requests
   await env.db.query(`update st_restaurants set demo_expires = now() - interval '1 minute' where code = 'demo-${a.room}'`);
-  await env.rpc('st_demo_start', {});
+  await env.rpc('st_demo_start', LEAD);
   assert.equal((await env.db.query(`select count(*)::int n from st_restaurants where code = 'demo-${a.room}'`)).rows[0].n, 0);
   assert.equal((await env.rpc('st_demo_join', { p_room: a.room })).body.error, 'ST404');
   assert.equal((await bar.call('st_queue')).code, 'ST401', 'its logins end');
+});
+
+test('demo rooms need the restaurant, manager, zip and a phone or email; the details stay after the room is gone', async () => {
+  const bad = async (args, msg) => { const r = await env.rpc('st_demo_start', { ...LEAD, ...args }); assert.equal(r.body.error || r.code, 'ST400', msg); };
+  await bad({ p_restaurant: '  ' }, 'restaurant required');
+  await bad({ p_manager: '' }, 'manager required');
+  await bad({ p_zip: '1121' }, 'zip is 5 digits');
+  await bad({ p_phone: null, p_email: null }, 'phone or email required');
+  await bad({ p_phone: null, p_email: 'not-an-email' }, 'email checked');
+  await bad({ p_phone: 'call me' }, 'phone checked');
+  await env.db.query('delete from st_login_failures');
+  const a = (await env.rpc('st_demo_start', { ...LEAD, p_restaurant: 'Lead Test Bistro', p_phone: null, p_email: 'Owner@Example.com' })).body;
+  assert.match(a.room, /^\d{4}$/);
+  const row = (await env.db.query(`select * from st_demo_leads where room = $1`, [a.room])).rows[0];
+  assert.equal(row.restaurant_name, 'Lead Test Bistro'); assert.equal(row.manager_name, 'Dana'); assert.equal(row.zip, '11216');
+  assert.equal(row.email, 'owner@example.com'); assert.equal(row.phone, null);
+  await env.db.query(`update st_restaurants set demo_expires = now() - interval '1 minute' where code = 'demo-${a.room}'`);
+  await env.rpc('st_demo_start', LEAD);
+  assert.equal((await env.db.query(`select count(*)::int n from st_restaurants where code = 'demo-${a.room}'`)).rows[0].n, 0, 'room deleted');
+  assert.equal((await env.db.query(`select count(*)::int n from st_demo_leads where room = $1`, [a.room])).rows[0].n, 1, 'details kept');
 });
 
 test('staff logins end 12 hours after they start', async () => {
