@@ -97,6 +97,7 @@
         <form id="rest-edit" class="staff-form" autocomplete="off">
           <input name="name" placeholder="restaurant name" maxlength="60">
           <input name="address" placeholder="street address, city, state" maxlength="160">
+          <input name="zip" placeholder="zip code (5 digits)" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" aria-label="zip code">
           <label class="toggle active-t"><input type="checkbox" name="active"><span>servtek on</span></label>
           <button type="submit">save</button>
         </form>

@@ -747,13 +747,17 @@ test('sign-up: the owner adds a restaurant, its manager sets it up with the one-
   assert.equal((await env.login('1111', null, 'gus')).user.restaurant.code, 'gus');
   // random codes for new restaurants; the owner can change a code, the old one keeps working and is never reused
   const known = new Set(staff.length ? (await ow.call('st_owner_restaurants')).body.map(x => x.code) : []);
-  const auto = (await ow.call('st_owner_restaurant_save', { p_code: null, p_name: 'Gus’s Tavern', p_timezone: '', p_active: true })).body;
+  assert.equal((await ow.call('st_owner_restaurant_save', { p_code: null, p_name: 'No Zip', p_timezone: '', p_active: true })).code, 'ST400', 'a new restaurant needs a zip');
+  assert.equal((await ow.call('st_owner_restaurant_save', { p_code: null, p_name: 'Bad Zip', p_timezone: '', p_active: true, p_zip: '123' })).code, 'ST400');
+  const auto = (await ow.call('st_owner_restaurant_save', { p_code: null, p_name: 'Gus’s Tavern', p_timezone: '', p_active: true, p_zip: '78701' })).body;
   const fresh1 = auto.find(x => !known.has(x.code));
-  assert.match(fresh1.code, /^[a-hj-km-np-z2-9]{6}$/, 'random 6-character code without look-alikes');
-  const auto2 = (await ow.call('st_owner_restaurant_save', { p_code: '', p_name: 'Gus’s Tavern', p_timezone: '', p_active: true })).body;
+  assert.match(fresh1.code, /^st-\d{4}-78701$/, 'codes are st-number-zip');
+  assert.equal(fresh1.zip, '78701');
+  const auto2 = (await ow.call('st_owner_restaurant_save', { p_code: '', p_name: 'Gus’s Tavern', p_timezone: '', p_active: true, p_address: '2 Oak St, Austin, TX 78702' })).body;
+  assert.ok(auto2.some(x => x.code.endsWith('-78702')), 'or the zip at the end of the address');
   assert.equal(new Set(auto2.map(x => x.code)).size, auto2.length, 'codes are unique');
   const rnd = (await ow.call('st_owner_restaurant_code', { p_code: fresh1.code, p_new: null })).body;
-  assert.ok(!rnd.some(x => x.code === fresh1.code) && rnd.some(x => x.name === 'Gus’s Tavern' && /^[a-hj-km-np-z2-9]{6}$/.test(x.code)), 'new random code on request');
+  assert.ok(!rnd.some(x => x.code === fresh1.code) && rnd.some(x => x.name === 'Gus’s Tavern' && /^st-\d{4}-78701$/.test(x.code)), 'new random code on request');
   assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'gus', p_new: 'Bad Code!' })).code, 'ST400');
   assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'gus', p_new: 'millys' })).code, 'ST409');
   assert.equal((await ow.call('st_owner_restaurant_code', { p_code: 'gus', p_new: 'gus-austin' })).status, 200);

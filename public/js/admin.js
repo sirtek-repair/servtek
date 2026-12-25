@@ -91,6 +91,7 @@
       <form id="rest-new" class="staff-form" autocomplete="off">
         <input name="name" placeholder="restaurant name" maxlength="60" required>
         <input name="address" placeholder="street address, city, state (the manager can fill it in)" maxlength="160">
+        <input name="zip" placeholder="zip code (5 digits)" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" required aria-label="zip code">
         <select name="tz" aria-label="time zone">${zones.map(z => `<option>${esc(z)}</option>`).join('')}</select>
         <button type="submit">add</button>
       </form>`;
@@ -144,7 +145,7 @@
     e.preventDefault(); const f = e.target;
     const before = new Set(restaurants.map(r => r.code));
     try {
-      const list = await call('st_owner_restaurant_save', { p_code: null, p_name: f.name.value, p_timezone: f.tz.value, p_active: true, p_address: f.address.value });
+      const list = await call('st_owner_restaurant_save', { p_code: null, p_name: f.name.value, p_timezone: f.tz.value, p_active: true, p_address: f.address.value, p_zip: f.zip.value });
       const added = list.find(r => !before.has(r.code));
       await loadOverview();
       flash(`added ${esc(added ? added.name : '')} (code <b>${esc(added ? added.code : '')}</b>). invite its manager from its card below.`, 'ok', 8000);
@@ -179,7 +180,7 @@
         currentFloor = await call('st_owner_floor', { p_code: code });
         if (!$('night').value) $('night').value = ServTekReports.nightOf(new Date(Date.now() - 864e5).toISOString(), floorConfig());
         await loadNight();
-      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').address.value = current.address || ''; $('rest-edit').active.checked = current.active;
+      } else if (t === 'settings') { $('rest-edit').name.value = current.name; $('rest-edit').address.value = current.address || ''; $('rest-edit').zip.value = current.zip || ''; $('rest-edit').active.checked = current.active;
         $('code-edit').code.value = current.code; $('code-edit').classList.toggle('hidden', !!current.demo); }
     })().catch(e => flash(`couldn’t load: ${esc(e.message)}`));
   }
@@ -261,7 +262,7 @@
     e.preventDefault(); const f = e.target;
     if (!f.active.checked && current.active && !confirm(`turn ServTek off at ${current.name}? everyone there is logged out.`)) return;
     try {
-      restaurants = await call('st_owner_restaurant_save', { p_code: current.code, p_name: f.name.value, p_timezone: '', p_active: f.active.checked, p_address: f.address.value });
+      restaurants = await call('st_owner_restaurant_save', { p_code: current.code, p_name: f.name.value, p_timezone: '', p_active: f.active.checked, p_address: f.address.value, p_zip: f.zip.value || null });
       current = restaurants.find(r => r.code === current.code); $('rd-title').textContent = current.name;
       flash('saved.', 'ok', 1500);
     } catch (x) { flash(`not saved — ${esc(x.message)}`); }

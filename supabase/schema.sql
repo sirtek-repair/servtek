@@ -59,6 +59,7 @@ create unique index if not exists st_restaurants_setup_code on st_restaurants (s
 alter table st_restaurants add column if not exists invite_name text;
 -- Street address, so two restaurants with the same name (two Milly's) are easy to tell apart.
 alter table st_restaurants add column if not exists address text;
+alter table st_restaurants add column if not exists zip text;
 -- Codes a restaurant used before the owner changed it: devices set up with one keep working, and no other
 -- restaurant can take one.
 alter table st_restaurants add column if not exists old_codes text[] not null default '{}';
@@ -278,14 +279,23 @@ language sql stable set search_path = public as $$
 $$;
 -- A random restaurant code like k7qm2x: 6 lowercase letters and numbers, without look-alikes (0/o, 1/l/i), never used before.
 drop function if exists st_code_from_name(text);
-create or replace function st_new_restaurant_code() returns text
+-- New restaurant codes: st-<number>-<zip>, e.g. st-4821-11216. The zip is the restaurant's (or the one at the end of its address).
+create or replace function st_zip_of(p_zip text, p_address text) returns text
+language sql immutable as $$
+  select coalesce(substring(trim(coalesce(p_zip, '')) from '^([0-9]{5})'), substring(coalesce(p_address, '') from '([0-9]{5})(?:-[0-9]{4})?\s*$'))
+$$;
+
+drop function if exists st_new_restaurant_code();
+create or replace function st_new_restaurant_code(p_zip text) returns text
 language plpgsql volatile set search_path = public, extensions as $$
-declare abc text := 'abcdefghjkmnpqrstuvwxyz23456789'; c text; b bytea;
+declare z text := st_zip_of(p_zip, null); c text; tries int := 0;
 begin
+  if z is null then perform st_err('ST400', 'Enter the restaurant’s 5-digit zip code'); end if;
   loop
-    b := gen_random_bytes(6); c := '';
-    for i in 0..5 loop c := c || substr(abc, 1 + (get_byte(b, i) % 31), 1); end loop;
-    exit when c ~ '[a-z]' and c ~ '[0-9]' and st_code_free(c);
+    c := 'st-' || (case when tries < 50 then 1000 + floor(random() * 9000) else 10000 + floor(random() * 90000) end)::int::text || '-' || z;
+    exit when st_code_free(c);
+    tries := tries + 1;
+    if tries > 200 then perform st_err('ST429', 'Couldn’t find a free code. Try again.'); end if;
   end loop;
   return c;
 end $$;
@@ -1064,7 +1074,7 @@ declare oid bigint := st_owner_auth(p_token); rid bigint := st_rid(p_code); r st
 begin
   select * into r from st_restaurants where id = rid;
   if r.is_demo then perform st_err('ST403', 'The demo’s code can’t change'); end if;
-  if nc = '' then nc := st_new_restaurant_code(); end if;
+  if nc = '' then nc := st_new_restaurant_code(st_zip_of(r.zip, r.address)); end if;
   if nc = r.code then return st_owner_restaurants(p_token); end if;
   if nc !~ '^[a-z0-9][a-z0-9-]{1,29}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
   if not st_code_free(nc, rid) then perform st_err('ST409', 'That code is taken (or was used before). Pick another.'); end if;
@@ -1348,7 +1358,7 @@ begin
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
       'demo_rooms', case when r.code = 'demo' then (select count(*) from st_restaurants x where x.demo_expires > now()) end,
-      'timezone', r.floor->>'timezone', 'setup_code', r.setup_code, 'address', r.address,
+      'timezone', r.floor->>'timezone', 'setup_code', r.setup_code, 'address', r.address, 'zip', r.zip,
       'invite_name', r.invite_name, 'invite_email', r.invite_email, 'invited_at', r.invited_at,
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
       'managers', (select coalesce(jsonb_agg(s.display_name order by s.display_name), '[]') from st_staff s
@@ -1367,27 +1377,30 @@ end $$;
 
 -- Add a restaurant (new code) or change one: rename, turn off / on. A new restaurant starts with the default floor.
 drop function if exists st_owner_restaurant_save(text,text,text,text,boolean);
+drop function if exists st_owner_restaurant_save(text,text,text,text,boolean,text);
 create or replace function st_owner_restaurant_save(p_token text, p_code text, p_name text, p_timezone text, p_active boolean,
-  p_address text default null) returns jsonb
+  p_address text default null, p_zip text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare oid bigint := st_owner_auth(p_token); code_ text := lower(trim(coalesce(p_code, ''))); nm text := left(trim(coalesce(p_name, '')), 60);
   addr text := nullif(left(regexp_replace(trim(coalesce(p_address, '')), '\s+', ' ', 'g'), 160), '');
-  tz text := nullif(trim(coalesce(p_timezone, '')), ''); r st_restaurants;
+  tz text := nullif(trim(coalesce(p_timezone, '')), ''); r st_restaurants; zp text := nullif(trim(coalesce(p_zip, '')), '');
 begin
   if tz is not null and not exists (select 1 from pg_timezone_names where name = tz) then perform st_err('ST400', 'Unknown time zone'); end if;
+  if zp is not null and zp !~ '^[0-9]{5}$' then perform st_err('ST400', 'Enter a 5-digit zip code'); end if;
   if code_ = '' then
-    -- a new restaurant gets a random code
+    -- a new restaurant gets a code like st-4821-11216 (number, then its zip)
     if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
-    code_ := st_new_restaurant_code();
+    zp := st_zip_of(zp, addr);
+    code_ := st_new_restaurant_code(zp);
   end if;
   select * into r from st_restaurants where code = code_;
   if r.id is null then
     if code_ !~ '^[a-z0-9-]{2,30}$' then perform st_err('ST400', 'The code is 2–30 lowercase letters, numbers or dashes, e.g. rays'); end if;
     if not st_code_free(code_) then perform st_err('ST409', 'That code is taken (or was used before). Pick another.'); end if;
     if nm = '' then perform st_err('ST400', 'Enter the restaurant’s name'); end if;
-    insert into st_restaurants (code, name, floor, active, setup_code, address)
+    insert into st_restaurants (code, name, floor, active, setup_code, address, zip)
       values (code_, nm, st_default_floor() || jsonb_build_object('timezone', coalesce(tz, 'America/New_York')), coalesce(p_active, true),
-              st_new_setup_code(), addr)
+              st_new_setup_code(), addr, zp)
       returning * into r;
     perform st_owner_note(oid, r.id, 'added restaurant', jsonb_build_object('name', nm));
   else
@@ -1395,7 +1408,7 @@ begin
       perform st_owner_note(oid, r.id, 'changed address', jsonb_build_object('from', r.address, 'to', addr));
     end if;
     update st_restaurants set name = coalesce(nullif(nm, ''), name), active = coalesce(p_active, active),
-      address = case when p_address is null then address else addr end,
+      address = case when p_address is null then address else addr end, zip = coalesce(zp, zip),
       floor = case when tz is null then floor else floor || jsonb_build_object('timezone', tz) end
     where id = r.id;
     if r.active and not coalesce(p_active, true) then
@@ -1899,7 +1912,7 @@ do $$ begin
       st_signup_check(text), st_signup(text,text,text,text,text,text[],text[],jsonb,text), st_owner_setup_code(text,text), st_owner_invite(text,text,text,text), st_owner_restaurant_code(text,text,text), st_demo_start(text,text,text,text,text), st_demo_join(text),
       st_push_subscribe(text,text,text,text), st_push_unsubscribe(text,text), st_push_public_key(), st_push_test(text),
       st_owner_login(text,text), st_owner_logout(text), st_owner_me(text), st_owner_change_password(text,text,text),
-      st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text),
+      st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
       st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
       st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text), st_owner_demo_leads(text)
