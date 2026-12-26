@@ -5,7 +5,7 @@
 <meta name="color-scheme" content="dark">
 <style>html{background:#0c0c0e;color-scheme:dark}</style><!-- dark from the first frame: no white flash before the styles load or between pages -->
 <!-- opening the app logged in: managers → manager home; several dashboards → pick one here; one → straight to it, before anything is drawn -->
-<script>try{var tk=localStorage.getItem('servtek_token'),u=JSON.parse(localStorage.getItem('servtek_user')||'null'),H={busser:'busser.html',runner:'runner.html',bartender:'bar.html',host:'host.html',manager:'manager.html'};var D=(u&&u.dashboards)||[];if(tk&&u&&u.role&&H[u.role]&&!/[?&](pick|r)=/.test(location.search)){if(D.indexOf('manager')>=0)location.replace('manager.html');else if(D.length<=1)location.replace(H[u.role])}}catch(e){}</script>
+<script>try{var tk=localStorage.getItem('servtek_token'),u=JSON.parse(localStorage.getItem('servtek_user')||'null'),H={busser:'busser.html',runner:'runner.html',bartender:'bar.html',host:'host.html',manager:'manager.html'};var D=(u&&u.dashboards)||[];if(tk&&u&&u.role&&H[u.role]&&!/[?&](pick|r)=/.test(location.search)){var L=localStorage.getItem('servtek_last')||'';location.replace(L.split('#')[0]===H[u.role]?L:H[u.role])}}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -157,10 +157,10 @@
     ServTek.rpc('st_me').then(me => {
       ServTek.setSession(ServTek.token(), me);
       const d = me.dashboards || [];
-      if (!pick && d.includes('manager')) location.replace('manager.html');           // managers always open to the manager home
-      else if (!pick && me.role && d.length <= 1) location.replace(ServTek.HOME[me.role]);
+      if (!pick && me.role) location.replace(ServTek.lastPage(me));                      // open to the last dashboard used here
+      else if (!pick && d.includes('manager')) location.replace('manager.html');           // no dashboard yet: managers start at the manager home
       else { $('form').classList.add('hidden'); ServTek.openDashboardPicker(me, true); } // several dashboards: pick one
-    }).catch(e => { const u = ServTek.user(); if (e.network && u?.role) location.replace((u.dashboards || []).includes('manager') ? 'manager.html' : ServTek.HOME[u.role]); });
+    }).catch(e => { const u = ServTek.user(); if (e.network && u?.role) location.replace(ServTek.lastPage(u)); });
   }
   // This device's restaurant: from a link like index.html?r=millys, the code, or its first login.
   const linked = (location.search.match(/[?&]r=([a-z0-9_-]+)/i) || [])[1];

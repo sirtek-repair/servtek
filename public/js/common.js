@@ -34,7 +34,15 @@
   ServTek.token = () => localStorage.getItem(TOKEN_KEY);
   ServTek.user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; } };
   ServTek.setSession = (token, user) => { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); };
-  ServTek.clearSession = () => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); };
+  ServTek.clearSession = () => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); localStorage.removeItem(LAST_KEY); };
+  // The app opens to the last dashboard used on this device (and the manager's last tab), until logging out.
+  const LAST_KEY = 'servtek_last';
+  const rememberPage = () => { try { localStorage.setItem(LAST_KEY, location.pathname.split('/').pop() + location.hash); } catch {} };
+  ServTek.lastPage = u => {
+    if (!u || !u.role || !ServTek.HOME[u.role]) return null;
+    const last = localStorage.getItem(LAST_KEY) || '';
+    return last.split('#')[0] === ServTek.HOME[u.role] ? last : ServTek.HOME[u.role];
+  };
   const toLogin = () => { if (!/index\.html$|\/$/.test(location.pathname)) location.replace('index.html'); };
 
   // ---------- database calls ----------
@@ -98,6 +106,7 @@
       } else { location.replace(ServTek.home(me)); throw new Error('Wrong screen'); }
     }
     ServTek.me = me;
+    rememberPage(); addEventListener('hashchange', rememberPage);
     mountSwitcher(me);
     if (me.role === 'bartender') ServTek.keepAwake();
     else ServTek.push.refresh();
