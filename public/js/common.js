@@ -821,13 +821,19 @@
       || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
     const safe = () => document.visibilityState === 'visible' && !document.querySelector('.overlay') && !busy()
       && !document.querySelector('.mic.listening');
+    // reload to a fresh address so Safari can't hand back its cached copy of the old page
+    const fresh = v => { const q = new URLSearchParams(location.search); q.set('_v', v); location.replace(location.pathname + '?' + q + location.hash); };
+    let latest = null;
     const check = async () => {
       if (!newer) {
-        try { const r = await fetch('version.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); newer = !!j.v && j.v !== BUILD; } } catch {}
+        try { const r = await fetch('version.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); latest = j.v; newer = !!j.v && j.v !== BUILD; } } catch {}
       }
-      if (newer && safe()) location.reload();
+      // already reloaded once for this version and still old: don't loop
+      if (newer && new URLSearchParams(location.search).get('_v') === latest) { newer = false; return; }
+      if (newer && safe()) fresh(latest);
     };
     setInterval(check, 90000);
+    setTimeout(check, 2000);   // also right after a screen opens (an old copy from the cache updates at once)
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   })();
 
