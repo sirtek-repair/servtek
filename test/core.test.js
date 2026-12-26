@@ -34,7 +34,7 @@ test('runner and host can ask for a table to be bussed; a table is required; the
   assert.equal((await bus(busser, 'tables', 'T3')).code, 'ST403');
   const r = (await bus(runner, 'tables', 'T3')).body.request;
   assert.equal(r.target_role, 'busser'); assert.equal(r.item_type, 'bus'); assert.equal(r.item_text, 'Bus table'); assert.equal(r.seat, 'T3'); assert.equal(r.side, null);
-  const h = (await bus(host, 'outdoor', '2')).body.request;
+  const h = (await bus(host, 'outdoor', 'OD2')).body.request;
   const snap = async who => (await who.call('st_queue')).body.requests.map(x => x.id);
   assert.ok((await snap(busser)).includes(r.id) && (await snap(busser)).includes(h.id));
   assert.ok((await snap(host)).includes(h.id), 'the host sees the ones it sent');
@@ -568,7 +568,7 @@ test('restaurants: Milly’s and Ray’s never see or change each other’s staf
   const rf = (await ray.call('st_floor')).body, mf = (await env.mgr.call('st_floor')).body;
   assert.deepEqual(Object.keys(rf.sides), ['bar']); assert.equal(rf.timezone, 'America/Chicago'); assert.equal(rf.restaurant.name, 'Ray’s');
   assert.deepEqual(Object.keys(mf.sides).sort(), ['left', 'window']);
-  assert.ok(mf.sections.some(s => s.id === 'window_tables' && s.seat_list.join() === '1,2,3,4'));
+  assert.ok(mf.sections.some(s => s.id === 'window_tables' && s.seat_list.join() === 'WT1,WT2,WT3,WT4'));
   rf.supplies = ['Limes', 'Ice'];
   rf.sections.push({ id: 'patio', label: 'PATIO', side: 'bar', seats: 'P1–P3', seat_list: ['P1', 'P2', 'P3'] });
   const saved = (await ray.call('st_floor_save', { p_floor: rf })).body;
