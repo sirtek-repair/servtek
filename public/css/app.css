@@ -800,13 +800,20 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .host-table-label .optional { font-size: 12px; color: var(--soft); font-family: 'Montserrat', sans-serif; margin-left: 6px; }
 .host-sections + #h-seat-wrap { margin-top: 8px; }
 .host-ask #h-seat-wrap { margin-bottom: 10px; }
-.send.bus-btn { width: 100%; margin-top: 10px; background: var(--slate); color: var(--slate-ink); border-color: var(--slate); }
+.send.bus-btn { width: 100%; margin-top: 10px; background-color: var(--accent); background-image: var(--gold-shimmer); color: #0c0c0e; border: 2px solid #8a6d32; }
 .host-ask .send.bus-btn { margin: 4px 0 14px; }
 /* busser: the table to bus reads big */
 body.busser #bus-list .req .meta .where { display: block; font-family: Georgia, 'Times New Roman', serif; font-size: 28px; font-weight: normal; line-height: 1.15; margin: 2px 0 4px; }
 .send.bus-btn small { display: block; font-size: 12px; font-family: 'Montserrat', sans-serif; font-weight: 500; text-transform: none; opacity: .8; margin-top: 2px; }
 /* Bussin! armed: the button pulses and the table buttons are outlined until a table is picked */
-.send.bus-btn.armed { background: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; animation: bus-pulse 1.2s ease-in-out infinite; }
-@keyframes bus-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(196, 162, 98, .55); } 50% { box-shadow: 0 0 0 6px rgba(196, 162, 98, 0); } }
-body.bus-armed .sections button:not(.selected), body.bus-armed .seats button:not(.selected) { border-color: var(--accent); }
+.send.bus-btn.armed { background: var(--slate); background-image: none; border-color: #fff; color: var(--slate-ink); animation: bus-pulse 1.2s ease-in-out infinite; }
+@keyframes bus-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(124, 154, 176, .7); } 50% { box-shadow: 0 0 0 7px rgba(124, 154, 176, 0); } }
+body.bus-armed .sections button:not(.selected), body.bus-armed .seats button:not(.selected) { border-color: var(--slate); }
 .send.bus-btn.runner-bus { margin: 0 0 14px; }
+/* busser: a table to bus flashes gold, then blue, until it's done (red once late) */
+body.busser #bus-list .req:not(.late) { border-color: #8a6d32; color: #0c0c0e; animation: bus-card 1.6s ease-in-out infinite; }
+body.busser #bus-list .req:not(.late) .item, body.busser #bus-list .req:not(.late) .time,
+body.busser #bus-list .req:not(.late) .meta, body.busser #bus-list .req:not(.late) .meta span { color: #0c0c0e; }
+@keyframes bus-card { 0%, 45% { background-color: #b8964f; } 55%, 100% { background-color: #7C9AB0; } }
+@media (prefers-reduced-motion: reduce) { body.busser #bus-list .req:not(.late) { animation: none; background-color: #b8964f; } .send.bus-btn.armed { animation: none; } }
+body.busser #bus-list .req:not(.late) .act-done { background: #0c0c0e; background-image: none; color: #c4a262; border-color: #0c0c0e; }
