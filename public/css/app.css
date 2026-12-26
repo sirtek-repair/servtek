@@ -810,10 +810,9 @@ body.busser #bus-list .req .meta .where { display: block; font-family: Georgia, 
 @keyframes bus-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(124, 154, 176, .7); } 50% { box-shadow: 0 0 0 7px rgba(124, 154, 176, 0); } }
 body.bus-armed .sections button:not(.selected), body.bus-armed .seats button:not(.selected) { border-color: var(--slate); }
 .send.bus-btn.runner-bus { margin: 0 0 14px; }
-/* busser: a table to bus flashes gold, then blue, until it's done (red once late) */
-body.busser #bus-list .req:not(.late) { border-color: #8a6d32; color: #0c0c0e; animation: bus-card 1.6s ease-in-out infinite; }
+/* busser: a table to bus is a gold card (red once late) */
+body.busser #bus-list .req:not(.late) { background-color: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; }
 body.busser #bus-list .req:not(.late) .item, body.busser #bus-list .req:not(.late) .time,
 body.busser #bus-list .req:not(.late) .meta, body.busser #bus-list .req:not(.late) .meta span { color: #0c0c0e; }
-@keyframes bus-card { 0%, 45% { background-color: #b8964f; } 55%, 100% { background-color: #7C9AB0; } }
-@media (prefers-reduced-motion: reduce) { body.busser #bus-list .req:not(.late) { animation: none; background-color: #b8964f; } .send.bus-btn.armed { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .send.bus-btn.armed { animation: none; } }
 body.busser #bus-list .req:not(.late) .act-done { background: #0c0c0e; background-image: none; color: #c4a262; border-color: #0c0c0e; }
