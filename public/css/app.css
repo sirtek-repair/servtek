@@ -805,3 +805,8 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 /* busser: the table to bus reads big */
 body.busser #bus-list .req .meta .where { display: block; font-family: Georgia, 'Times New Roman', serif; font-size: 28px; font-weight: normal; line-height: 1.15; margin: 2px 0 4px; }
 .send.bus-btn small { display: block; font-size: 12px; font-family: 'Montserrat', sans-serif; font-weight: 500; text-transform: none; opacity: .8; margin-top: 2px; }
+/* Bussin! armed: the button pulses and the table buttons are outlined until a table is picked */
+.send.bus-btn.armed { background: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; animation: bus-pulse 1.2s ease-in-out infinite; }
+@keyframes bus-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(196, 162, 98, .55); } 50% { box-shadow: 0 0 0 6px rgba(196, 162, 98, 0); } }
+body.bus-armed .sections button:not(.selected), body.bus-armed .seats button:not(.selected) { border-color: var(--accent); }
+.send.bus-btn.runner-bus { margin: 0 0 14px; }

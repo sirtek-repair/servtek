@@ -7,7 +7,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   let snap = null, config = null, connected = false, sending = false, presetType = null;
-  let section = null, seat = null;   // optional: the table it's for (tap a section, then a seat; tap again to clear)
+  let section = null, seat = null, busArmed = false;   // busArmed: Bussin! tapped, the next table picked goes to the busser   // optional: the table it's for (tap a section, then a seat; tap again to clear)
   const flash = (html, ms = 4000) => flashMsg('bad', html, null, ms);
   const compose = createComposer('hreq', { onFlash: m => flashMsg('info', m, null, 3000) });
   const overdueMs = () => (config?.overdue_minutes || 3) * 60000;
@@ -26,16 +26,20 @@
   }
   $('h-sections').addEventListener('click', e => {
     const b = e.target.closest('[data-id]'); if (!b) return;
-    if (section === b.dataset.id) { section = null; seat = null; } else { section = b.dataset.id; seat = null; }
+    if (section === b.dataset.id && !busArmed) { section = null; seat = null; } else { section = b.dataset.id; seat = null; }
     renderTables();
+    if (busArmed && !sec().seat_list.length) bus();
   });
   $('h-seats').addEventListener('click', e => {
     const b = e.target.closest('[data-seat]'); if (!b) return;
-    seat = seat === b.dataset.seat ? null : b.dataset.seat; renderTables();
+    seat = seat === b.dataset.seat && !busArmed ? null : b.dataset.seat; renderTables();
+    if (busArmed) bus();
   });
   function render() {
     $('hsend').disabled = !connected || !!sending; $('hbus').disabled = !connected || !!sending;
-    $('hbus').innerHTML = !connected ? 'not connected' : sending === 'bus' ? 'sending…' : 'Bus This Table.<small>alert the busser</small>';
+    $('hbus').innerHTML = !connected ? 'not connected' : sending === 'bus' ? 'sending…' : busArmed ? 'Bussin!<small>now tap the table · tap here to cancel</small>' : 'Bussin!<small>tap, then the table</small>';
+    $('hbus').classList.toggle('armed', busArmed);
+    document.body.classList.toggle('bus-armed', busArmed);
     $('hsend').textContent = !connected ? 'not connected' : sending ? 'sending…' : 'Send To Runner!';
     if (!snap || !config) return;
     const rows = incoming();
@@ -129,6 +133,7 @@
   // a table needs bussing: a specific table must be picked
   async function bus() {
     if (sending) return;
+    busArmed = false;
     const s = sec();
     if (!s || (s.seat_list.length && !seat)) {
       flashMsg('info', !s ? 'pick the table that needs bussing first.' : 'pick the table / seat first.', null, 2500);
@@ -154,7 +159,11 @@
     };
     await attempt();
   }
-  $('hbus').addEventListener('click', bus);
+  // Bussin!: tap it, then the table — it goes to the busser as soon as the table is picked (tap again to cancel)
+  $('hbus').addEventListener('click', () => {
+    busArmed = !busArmed; section = null; seat = null; renderTables(); render();
+    if (busArmed) { flashMsg('info', 'pick the table to bus.', null, 2500); $('h-sections').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  });
 
   (async function init() {
     const me = await ServTek.requirePage('host');

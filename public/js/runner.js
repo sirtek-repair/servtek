@@ -8,6 +8,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   let config = null, connected = false, sending = false, section = null, seat = null, snap = null, presetType = null;
+  let busArmed = false;   // Bussin! tapped: the next table picked is sent to the busser right away
   const flash = (html, kind = 'bad', ms = 4000) => flashMsg(kind, html, null, ms);
   const compose = createComposer('req', { onFlash: m => flash(m, 'info') });
   const sec = () => config.sections.find(s => s.id === section);
@@ -27,7 +28,9 @@
     $('pick-first').classList.toggle('hidden', !!ready());
     const ok = connected && !sending;
     $('send').disabled = !ok; $('log').disabled = !ok; $('bus').disabled = !ok;
-    $('bus').innerHTML = !connected ? 'not connected' : sending === 'busser' ? 'sending…' : 'Bus This Table.<small>alert the busser</small>';
+    $('bus').innerHTML = !connected ? 'not connected' : sending === 'busser' ? 'sending…' : busArmed ? 'Bussin!<small>now tap the table · tap here to cancel</small>' : 'Bussin!<small>tap, then the table</small>';
+    $('bus').classList.toggle('armed', busArmed);
+    document.body.classList.toggle('bus-armed', busArmed);
     $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'Needs A Server.<small>send to host</small>';
     $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll Handle It.<small>log it</small>';
   }
@@ -90,16 +93,25 @@
   }
 
   // a table needs bussing: a specific table must be picked; no text needed
-  $('bus').addEventListener('click', () => { if (needPick()) return; send('busser', 'bus', 'Bus table'); });
+  // Bussin!: tap it, then the table — it goes to the busser as soon as the table is picked (tap again to cancel)
+  const sendBus = () => { busArmed = false; send('busser', 'bus', 'Bus table'); };
+  $('bus').addEventListener('click', () => {
+    if (busArmed) { busArmed = false; section = null; seat = null; render(); return; }
+    section = null; seat = null; busArmed = true; hideFlash(); render();
+    flash('pick the table to bus.', 'info', 2500);
+    $('sections').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
   $('sections').addEventListener('click', e => {
     const b = e.target.closest('[data-id]'); if (!b) return;
     if (section !== b.dataset.id) seat = null;
     section = b.dataset.id; hideFlash(); render();
+    if (busArmed && !seatsFor().length) { sendBus(); return; }
     if (seatsFor().length) $('seat-wrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   $('seats').addEventListener('click', e => {
     const b = e.target.closest('[data-seat]'); if (!b) return;
     seat = b.dataset.seat; hideFlash(); render();
+    if (busArmed) sendBus();
   });
   // quick hits fill in the request (the runner can add detail); the type is kept for reports while the text starts with it
   $('step2').addEventListener('click', e => {
