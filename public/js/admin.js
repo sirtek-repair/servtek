@@ -76,7 +76,12 @@
           <span><b>${r.requests_7d}</b> requests · 7 days</span><span><b>${mins(r.avg_done_sec_7d)}</b> avg to done</span>
           <span><b>${r.requests_7d ? `${pct(r.late_7d, r.requests_7d)}%` : '—'}</b> late</span>
         </div>
-        <div class="note">${r.demo ? `“try the demo” makes private copies of this restaurant (demo rooms) that delete themselves after a day. ${r.demo_rooms ? `<b>${r.demo_rooms}</b> open now.` : 'none open now.'}` : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet</b>'}`}</div>
+        <div class="note">${r.demo ? `“try the demo” makes private copies of this restaurant (demo rooms) that delete themselves after a day. ${r.demo_rooms ? `<b>${r.demo_rooms}</b> open now.` : 'none open now.'}
+          <div class="my-demo">${r.my_demo_room
+            ? `your demo room <b class="setup-code">${esc(r.my_demo_room)}</b> never expires. to show someone: <i>try the demo</i> → join → <b>${esc(r.my_demo_room)}</b>. no sign-up form, and it isn’t counted as a sign-up.
+               <form class="my-demo-form" data-mydemo autocomplete="off"><input name="room" inputmode="numeric" maxlength="4" placeholder="pick a number" aria-label="room number"><button type="submit" class="btn-small slate">change number</button>
+               <button type="button" class="btn-plain" data-mydemo-clear>clear its requests</button></form>`
+            : `<button type="button" class="btn-small" data-mydemo-make>make my demo room</button> a room number that never expires, for showing ServTek to people.`}</div>` : `managers: ${r.managers.length ? r.managers.map(esc).join(', ') : '<b>none yet</b>'}`}</div>
         ${!r.demo && !r.staff ? `<div class="setup-box">setup code <b class="setup-code">${esc(r.setup_code || '—')}</b>
           <span class="note">it works once. ${r.invited_at ? `invited <b>${esc(r.invite_name)}</b> (${esc(r.invite_email)}) ${esc(new Date(r.invited_at).toLocaleDateString())}.` : 'invite the manager who will set it up:'}</span>
           <form class="invite-form" data-invite="${esc(r.code)}" autocomplete="off">
@@ -98,6 +103,29 @@
         <button type="submit">add</button>
       </form>`;
   }
+  // the owner's own demo room (never expires)
+  $('rest-overview').addEventListener('submit', async e => {
+    const f = e.target.closest('[data-mydemo]'); if (!f) return;
+    e.preventDefault();
+    const room = f.room.value.trim();
+    if (room && !/^\d{4}$/.test(room)) { flash('the room number is 4 digits'); return; }
+    if (!confirm(room ? `change your demo room to ${room}?` : 'give your demo room a new random number?')) return;
+    try { const r = await call('st_owner_demo_room', { p_room: room, p_clear: false }); await loadOverview(); flash(`your demo room is now <b>${esc(r.room)}</b>.`, 'ok', 5000); }
+    catch (x) { flash(`not changed — ${esc(x.message)}`); }
+  });
+  $('rest-overview').addEventListener('click', async e => {
+    if (e.target.closest('[data-mydemo-make]')) {
+      try { const r = await call('st_owner_demo_room', { p_room: null, p_clear: false }); await loadOverview(); flash(`your demo room is <b>${esc(r.room)}</b>. it never expires.`, 'ok', 6000); }
+      catch (x) { flash(`not made — ${esc(x.message)}`); }
+      return;
+    }
+    if (e.target.closest('[data-mydemo-clear]')) {
+      if (!confirm('clear every request in your demo room, so it starts fresh?')) return;
+      try { await call('st_owner_demo_room', { p_room: null, p_clear: true }); await loadOverview(); flash('cleared. your demo room starts fresh.', 'ok', 3000); }
+      catch (x) { flash(`not cleared — ${esc(x.message)}`); }
+      return;
+    }
+  });
   $('rest-overview').addEventListener('click', async e => {
     const nc = e.target.closest('[data-newcode]');
     if (nc) {

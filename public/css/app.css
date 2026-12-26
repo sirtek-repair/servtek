@@ -790,3 +790,6 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .st-word { font-family: Georgia, 'Times New Roman', serif; text-transform: none; letter-spacing: .01em; font-weight: normal; font-size: 1.08em; }
 .st-word.gold { color: #c4a262; }
 .demo-req-title em { font-style: italic; }
+.my-demo { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); line-height: 1.6; }
+.my-demo-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.my-demo-form input { width: 130px; margin: 0; }

@@ -1357,7 +1357,8 @@ declare oid bigint := st_owner_auth(p_token);
 begin
   return (select coalesce(jsonb_agg(jsonb_build_object(
       'code', r.code, 'name', r.name, 'demo', r.is_demo, 'active', r.active, 'created_at', r.created_at,
-      'demo_rooms', case when r.code = 'demo' then (select count(*) from st_restaurants x where x.demo_expires > now()) end,
+      'demo_rooms', case when r.code = 'demo' then (select count(*) from st_restaurants x where x.demo_expires > now() and x.demo_expires <> 'infinity') end,
+      'my_demo_room', case when r.code = 'demo' then (select substr(x.code, 6) from st_restaurants x where x.demo_expires = 'infinity' order by x.id limit 1) end,
       'timezone', r.floor->>'timezone', 'setup_code', r.setup_code, 'address', r.address, 'zip', r.zip,
       'invite_name', r.invite_name, 'invite_email', r.invite_email, 'invited_at', r.invited_at,
       'staff', (select count(*) from st_staff s where s.restaurant_id = r.id and s.active and not s.is_demo),
@@ -1849,6 +1850,46 @@ begin
   return st_demo_request_get(p_token);
 end $$;
 
+-- ---------- the owner's own demo room ----------
+-- A demo room that never expires, for showing ServTek to people: join it from "try the demo" → join, with its room number
+-- (no sign-up form, so it doesn't count as a demo sign-up). The owner can pick its number, or clear it out after a showing.
+create or replace function st_owner_demo_room(p_token text, p_room text default null, p_clear boolean default false) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare oid bigint := st_owner_auth(p_token); rid bigint; cur text; nr text := regexp_replace(coalesce(p_room, ''), '\D', '', 'g'); tries int := 0;
+begin
+  select id, substr(code, 6) into rid, cur from st_restaurants where demo_expires = 'infinity' order by id limit 1;
+  if p_clear then
+    if rid is null then perform st_err('ST404', 'You don’t have a demo room yet'); end if;
+    delete from st_visit_checks where request_id in (select id from st_requests where restaurant_id = rid);
+    delete from st_requests where restaurant_id = rid;
+    perform st_owner_note(oid, null, 'cleared demo room', jsonb_build_object('room', cur));
+    return jsonb_build_object('room', cur);
+  end if;
+  if nr <> '' and nr !~ '^[0-9]{4}$' then perform st_err('ST400', 'The room number is 4 digits'); end if;
+  if nr = '' then
+    if rid is not null and p_room is null then return jsonb_build_object('room', cur); end if;   -- already have one
+    loop
+      nr := lpad((1000 + floor(random() * 9000))::int::text, 4, '0');
+      exit when not exists (select 1 from st_restaurants where code = 'demo-' || nr);
+      tries := tries + 1; if tries > 50 then perform st_err('ST429', 'Try again'); end if;
+    end loop;
+  elsif nr = cur then return jsonb_build_object('room', cur);
+  elsif exists (select 1 from st_restaurants where code = 'demo-' || nr) then
+    perform st_err('ST409', 'Someone is using that room number right now. Pick another.');
+  end if;
+  if rid is null then
+    insert into st_restaurants (code, name, floor, wifi, is_demo, demo_expires)
+      select 'demo-' || nr, name, floor, wifi, true, 'infinity' from st_restaurants where code = 'demo'
+      returning id into rid;
+    insert into st_staff (display_name, role, dashboards, pin_hash, is_demo, restaurant_id)
+      values ('Demo', 'manager', array['manager'], crypt(encode(gen_random_bytes(16), 'hex'), gen_salt('bf')), true, rid);
+  else
+    update st_restaurants set code = 'demo-' || nr where id = rid;
+  end if;
+  perform st_owner_note(oid, null, 'set demo room', jsonb_build_object('from', cur, 'to', nr));
+  return jsonb_build_object('room', nr);
+end $$;
+
 -- ---------- push notifications ----------
 -- Phones that turned on alerts get a notification when something needs them, even with ServTek closed or the phone
 -- locked: runners (host needs), the host (runner needs a server), the busser (bar needs), whoever a nudge is for, and
@@ -2115,7 +2156,7 @@ do $$ begin
       st_owner_restaurants(text), st_owner_restaurant_save(text,text,text,text,boolean,text,text),
       st_owner_staff_list(text,text), st_owner_staff_save(text,text,bigint,text,text[],text,boolean),
       st_owner_floor(text,text), st_owner_floor_save(text,text,jsonb), st_owner_wifi(text,text), st_owner_wifi_save(text,text,text,text),
-      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text), st_owner_demo_leads(text),
+      st_owner_requests_between(text,text,timestamptz,timestamptz), st_owner_trends(text,text,int), st_owner_log_list(text), st_owner_demo_leads(text), st_owner_demo_room(text,text,boolean),
       st_owner_join_link(text,text), st_owner_requests(text), st_owner_request_decide(text,bigint,boolean),
       st_join_check(text), st_join_submit(text,text,text,text,text,text,text),
       st_demo_request_get(text), st_demo_request(text,text,text,text,text,text,text,text)

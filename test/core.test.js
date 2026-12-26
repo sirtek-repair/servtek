@@ -877,6 +877,29 @@ test('getting a new restaurant on: a one-time sign-up link, and a demo request t
   assert.ok(!(await ow.call('st_owner_restaurants')).body.some(r => r.name === 'Nope Cafe'), 'denied makes no restaurant');
 });
 
+test('the owner’s own demo room never expires, is joined by its number, can change number and be cleared', async () => {
+  const ow = env.owner;
+  const made = (await ow.call('st_owner_demo_room', { p_room: null, p_clear: false })).body;
+  assert.match(made.room, /^\d{4}$/);
+  assert.equal((await ow.call('st_owner_demo_room', { p_room: null, p_clear: false })).body.room, made.room, 'asking again keeps it');
+  const j = (await env.rpc('st_demo_join', { p_room: made.room })).body;
+  assert.equal(j.user.demo, true);
+  const as = { call: (fn, args = {}) => env.rpc(fn, { p_token: j.token, ...args }) };
+  await as.call('st_switch', { p_role: 'host', p_side: null });
+  // the daily cleanup of demo rooms leaves it alone
+  await env.db.query(`update st_restaurants set demo_expires = now() - interval '1 minute' where demo_expires <> 'infinity' and is_demo and code like 'demo-%'`);
+  await env.rpc('st_demo_start', LEAD);
+  assert.equal((await env.rpc('st_demo_join', { p_room: made.room })).body.user.demo, true, 'still there after the cleanup');
+  assert.equal((await ow.call('st_owner_restaurants')).body.find(r => r.code === 'demo').my_demo_room, made.room);
+  // pick a number
+  const pick = made.room === '2468' ? '1357' : '2468';
+  assert.equal((await ow.call('st_owner_demo_room', { p_room: pick, p_clear: false })).body.room, pick);
+  assert.equal((await env.rpc('st_demo_join', { p_room: made.room })).body.error, 'ST404', 'the old number is gone');
+  assert.equal((await ow.call('st_owner_demo_room', { p_room: '12', p_clear: false })).code, 'ST400');
+  assert.equal((await ow.call('st_owner_demo_room', { p_room: null, p_clear: true })).body.room, pick);
+  assert.equal((await env.rpc('st_owner_demo_room', { p_token: 'nope' })).code, 'ST401', 'owner only');
+});
+
 test('staff logins end 12 hours after they start', async () => {
   const r = (await env.rpc('st_login', { p_restaurant: 'millys', p_pin: '4444', p_side: 'window' })).body;
   const row = (await env.db.query(`select extract(epoch from expires_at - created_at)::int s from st_sessions where token = $1`, [r.token])).rows[0];
