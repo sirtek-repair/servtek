@@ -796,7 +796,7 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .my-demo { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); line-height: 1.6; }
 .my-demo-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
 .my-demo-form input { width: 130px; margin: 0; }
-.host-table-label { margin: 14px 0 8px; }
+.host-table-label { margin: 4px 0 8px; }
 .host-table-label .optional { font-size: 12px; color: var(--soft); font-family: 'Montserrat', sans-serif; margin-left: 6px; }
 .host-sections + #h-seat-wrap { margin-top: 8px; }
 .host-ask #h-seat-wrap { margin-bottom: 10px; }
