@@ -824,3 +824,10 @@ body.runner .runner-actions .send { min-height: 64px; }
 body.runner main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 body.runner .flash { bottom: calc(96px + env(safe-area-inset-bottom)); }
 @media (min-width: 760px) { body.runner .runner-actions { padding-left: max(12px, calc((100vw - 760px) / 2)); padding-right: max(12px, calc((100vw - 760px) / 2)); } }
+/* No sideways scrolling on any screen: the page never pans left/right (tab strips and wide report tables still scroll
+   inside their own box). Fast taps don't trigger Safari's double-tap zoom, and text boxes are at least 16px so tapping
+   one doesn't zoom the page either (both are what let a page drift sideways on iPhone/iPad). Pinch-zoom still works. */
+html { overflow-x: hidden; overscroll-behavior-x: none; touch-action: manipulation; }
+@supports (overflow: clip) { html, body { overflow-x: clip; } }
+body { max-width: 100%; }
+@media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
