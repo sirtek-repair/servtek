@@ -331,7 +331,7 @@
         ['yes', 'no', '10+'].map(a => `<button type="button" data-answer="${a}" class="${r.visit_check === a ? 'on' : ''}">${a}</button>`).join('')}</span>`;
       return `<div class="mrow">
         <span class="item">${esc(ServTek.itemLabel(r))}</span>
-        <span class="meta">${localHM(r.created_at)} · ${esc(ServTek.FLOW_LABEL[r.target_role] || '')} · ${esc(ServTek.where(r))} · by ${esc(r.created_by_name)}</span>
+        <span class="meta">${localHM(r.created_at)} · ${esc(ServTek.flowLabel(r))} · ${esc(ServTek.where(r))} · by ${esc(r.created_by_name)}</span>
         <span class="st">${esc(r.status)}</span>
         ${['open', 'escalated', 'dispatched'].includes(r.status)
           ? `<span class="time" data-created="${esc(r.created_at)}">${ServTek.elapsed(r.created_at)}</span>${r.dispatched_at ? `<span class="meta">${r.target_role === 'run' ? 'on the way' : 'dispatched'} ${localHM(r.dispatched_at)} by ${esc(r.dispatched_by_name)}</span>` : ''}`

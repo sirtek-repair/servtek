@@ -591,14 +591,17 @@ body::after { /* the faint line-logo pattern, on every page (was login only) */
 .side-btn { background: transparent; color: var(--soft); border: 1px solid var(--border); font-family: Georgia, 'Times New Roman', serif; padding: 6px 12px; min-height: 40px; margin-left: 4px; }
 
 /* bar iPad: every incoming drink is a gold card with black letters so it pops; still turns red at the overdue time (3 min) */
-body.bar #queue .req:not(.late) { background-color: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; }
-body.bar #queue .req:not(.late) .item, body.bar #queue .req:not(.late) .time,
-body.bar #queue .req:not(.late) .meta, body.bar #queue .req:not(.late) .meta .where, body.bar #queue .req:not(.late) .meta span { color: #0c0c0e; }
-body.bar #queue .req:not(.late) .meta { opacity: .85; }
-body.bar #queue .req:not(.late) .dot { color: #0c0c0e; }
-body.bar #queue .req.covering:not(.late) { border: 2px dashed #0c0c0e; }
-body.bar #queue .req:not(.late) .tag.cover, body.bar #queue .req:not(.late) .tag.nudge, body.bar #queue .req:not(.late) .tag.edited { background: #0c0c0e; color: var(--accent); border-color: #0c0c0e; }
-body.bar #queue .req.nudged:not(.late) { box-shadow: 0 0 0 3px #fff; }
+/* the host's incoming requests are gold cards too, like the bar */
+body.bar #queue .req:not(.late), body.host #queue .req:not(.late) { background-color: var(--accent); background-image: var(--gold-shimmer); border-color: #8a6d32; color: #0c0c0e; }
+body.bar #queue .req:not(.late) .item, body.bar #queue .req:not(.late) .time, body.bar #queue .req:not(.late) .meta, body.bar #queue .req:not(.late) .meta .where, body.bar #queue .req:not(.late) .meta span, body.host #queue .req:not(.late) .item, body.host #queue .req:not(.late) .time, body.host #queue .req:not(.late) .meta, body.host #queue .req:not(.late) .meta .where, body.host #queue .req:not(.late) .meta span { color: #0c0c0e; }
+body.bar #queue .req:not(.late) .meta, body.host #queue .req:not(.late) .meta { opacity: .85; }
+body.bar #queue .req:not(.late) .dot, body.host #queue .req:not(.late) .dot { color: #0c0c0e; }
+body.bar #queue .req.covering:not(.late), body.host #queue .req.covering:not(.late) { border: 2px dashed #0c0c0e; }
+body.bar #queue .req:not(.late) .tag.cover, body.bar #queue .req:not(.late) .tag.nudge, body.bar #queue .req:not(.late) .tag.edited, body.host #queue .req:not(.late) .tag.cover, body.host #queue .req:not(.late) .tag.nudge, body.host #queue .req:not(.late) .tag.edited { background: #0c0c0e; color: var(--accent); border-color: #0c0c0e; }
+body.bar #queue .req.nudged:not(.late), body.host #queue .req.nudged:not(.late) { box-shadow: 0 0 0 3px #fff; }
+body.host #queue .req:not(.late) .tag.sent { background: #0c0c0e; color: var(--accent); border-color: #0c0c0e; }
+/* host: the table is the first thing to read, so it's big */
+body.host .req .meta .where { display: block; width: 100%; font-family: Georgia, 'Times New Roman', serif; font-size: 30px; font-weight: normal; line-height: 1.15; margin: 2px 0 4px; letter-spacing: .01em; }
 
 /* bar: a category (e.g. Fruit) opens to show its items (full width under its button) */
 .supply.group-toggle.open { border-color: var(--slate); }
@@ -793,3 +796,12 @@ table.coach tr.needs td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .my-demo { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); line-height: 1.6; }
 .my-demo-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
 .my-demo-form input { width: 130px; margin: 0; }
+.host-table-label { margin: 14px 0 8px; }
+.host-table-label .optional { font-size: 12px; color: var(--soft); font-family: 'Montserrat', sans-serif; margin-left: 6px; }
+.host-sections + #h-seat-wrap { margin-top: 8px; }
+.host-ask #h-seat-wrap { margin-bottom: 10px; }
+.send.bus-btn { width: 100%; margin-top: 10px; background: var(--slate); color: var(--slate-ink); border-color: var(--slate); }
+.host-ask .send.bus-btn { margin: 4px 0 14px; }
+/* busser: the table to bus reads big */
+body.busser #bus-list .req .meta .where { display: block; font-family: Georgia, 'Times New Roman', serif; font-size: 28px; font-weight: normal; line-height: 1.15; margin: 2px 0 4px; }
+.send.bus-btn small { display: block; font-size: 12px; font-family: 'Montserrat', sans-serif; font-weight: 500; text-transform: none; opacity: .8; margin-top: 2px; }

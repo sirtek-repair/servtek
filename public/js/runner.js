@@ -26,7 +26,8 @@
     $('pick-first').textContent = !section ? 'pick a section first.' : 'pick the table / seat.';
     $('pick-first').classList.toggle('hidden', !!ready());
     const ok = connected && !sending;
-    $('send').disabled = !ok; $('log').disabled = !ok;
+    $('send').disabled = !ok; $('log').disabled = !ok; $('bus').disabled = !ok;
+    $('bus').innerHTML = !connected ? 'not connected' : sending === 'busser' ? 'sending…' : 'Bus This Table.<small>alert the busser</small>';
     $('send').innerHTML = !connected ? 'not connected' : sending === 'host' ? 'sending…' : 'Needs A Server.<small>send to host</small>';
     $('log').innerHTML = !connected ? 'not connected' : sending === 'runner' ? 'saving…' : 'I’ll Handle It.<small>log it</small>';
   }
@@ -70,14 +71,15 @@
     if (!connected) { flash('not sent — connection lost. wait for it to reconnect.'); return; }
     const payload = { p_target: target, p_section: section, p_seat: seat, p_side: sec().side, p_item_type: item_type,
       p_item_text: item_text, p_quantity: 1, p_transcript_raw: transcript || null, p_client_key: ServTek.newKey() };
-    const where = ServTek.where(enriched({ target_role: target, section, seat }));
+    const where = ServTek.where(enriched({ target_role: target, item_type, section, seat }));
     const attempt = async () => {
       sending = target; render();
       try {
         const res = await ServTek.rpc('st_create_request', payload);
         ServTek.notifyChanged();
         section = null; seat = null; presetType = null; compose.reset();
-        flashMsg(target === 'runner' ? 'ok' : 'sent', target === 'runner' ? `logged: ${ServTek.esc(item_text)} · ${ServTek.esc(where)} — tap done when handled` : `sent to host: ${ServTek.esc(item_text)} → ${ServTek.esc(where)}`,
+        if (target === 'busser') flashMsg('sent', `busser alerted: bus ${ServTek.esc(where)}`, { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
+        else flashMsg(target === 'runner' ? 'ok' : 'sent', target === 'runner' ? `logged: ${ServTek.esc(item_text)} · ${ServTek.esc(where)} — tap done when handled` : `sent to host: ${ServTek.esc(item_text)} → ${ServTek.esc(where)}`,
           { label: 'undo', run: () => undoRequest(res.request.id) }, res.undo_ms || 10000);
       } catch (e) {
         flashMsg('bad', e.network ? 'not saved — no connection.' : `not sent — ${ServTek.esc(e.message)}`,
@@ -87,6 +89,8 @@
     await attempt();
   }
 
+  // a table needs bussing: a specific table must be picked; no text needed
+  $('bus').addEventListener('click', () => { if (needPick()) return; send('busser', 'bus', 'Bus table'); });
   $('sections').addEventListener('click', e => {
     const b = e.target.closest('[data-id]'); if (!b) return;
     if (section !== b.dataset.id) seat = null;

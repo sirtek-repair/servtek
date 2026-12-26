@@ -27,6 +27,22 @@ test('busser sends a drink to WINDOW SIDE: no section, database timestamps, cann
   assert.equal(forged.status, 404, 'there is no way to pass a time');
 });
 
+test('runner and host can ask for a table to be bussed; a table is required; the busser sees it, the bar does not', async () => {
+  const bus = (who, sec, seat) => who.call('st_create_request', { p_target: 'busser', p_section: sec, p_seat: seat, p_side: null, p_item_type: 'bus', p_item_text: 'x' });
+  assert.equal((await bus(runner, 'tables', null)).code, 'ST400', 'a table must be picked');
+  assert.equal((await bus(runner, null, null)).code, 'ST400', 'a section must be picked');
+  assert.equal((await bus(busser, 'tables', 'T3')).code, 'ST403');
+  const r = (await bus(runner, 'tables', 'T3')).body.request;
+  assert.equal(r.target_role, 'busser'); assert.equal(r.item_type, 'bus'); assert.equal(r.item_text, 'Bus table'); assert.equal(r.seat, 'T3'); assert.equal(r.side, null);
+  const h = (await bus(host, 'outdoor', '2')).body.request;
+  const snap = async who => (await who.call('st_queue')).body.requests.map(x => x.id);
+  assert.ok((await snap(busser)).includes(r.id) && (await snap(busser)).includes(h.id));
+  assert.ok((await snap(host)).includes(h.id), 'the host sees the ones it sent');
+  assert.ok(!(await snap(barW)).includes(r.id) && !(await snap(barL)).includes(r.id), 'not on the bar');
+  assert.equal((await busser.call('st_complete', { p_id: r.id })).status, 200);
+  assert.equal((await host.call('st_complete', { p_id: h.id })).status, 200);
+});
+
 test('only drinks go to the bar, only from the busser; a side is required', async () => {
   const food = await busser.call('st_create_request', { p_target: 'bartender', p_section: null, p_seat: null, p_side: 'left', p_item_type: 'food', p_item_text: 'Fries' });
   assert.equal(food.code, 'ST400');

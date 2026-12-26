@@ -170,7 +170,7 @@ alter table st_requests alter column section drop not null;
 alter table st_requests alter column side drop not null; -- supplies the manager sends to the busser are for the bar as a whole
 alter table st_requests drop constraint if exists st_requests_item_type_check;
 alter table st_requests add constraint st_requests_item_type_check
-  check (item_type in ('drink','food','napkins','utensils','check','other','supply','condiment','plates','boxes'));
+  check (item_type in ('drink','food','napkins','utensils','check','other','supply','condiment','plates','boxes','bus'));
 alter table st_requests drop constraint if exists st_requests_target_role_check;
 alter table st_requests add constraint st_requests_target_role_check check (target_role in ('bartender','host','busser','runner','run'));
 alter table st_requests drop constraint if exists st_requests_quantity_check;
@@ -527,7 +527,8 @@ begin
     select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e
       where (e->>'created_by')::bigint = a.staff_id or e->>'target_role' = 'run';
   elsif a.role = 'host' then
-    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e where e->>'target_role' in ('host', 'run');
+    select coalesce(jsonb_agg(e), '[]') into reqs from jsonb_array_elements(reqs) e
+      where e->>'target_role' in ('host', 'run') or (e->>'target_role' = 'busser' and (e->>'created_by')::bigint = a.staff_id);
   elsif a.role is distinct from 'manager' then
     reqs := '[]'; -- no dashboard picked yet: nothing
   end if;
@@ -561,6 +562,17 @@ begin
     if a.role not in ('busser','manager') then perform st_err('ST403', 'Only the busser sends drinks to the bar'); end if;
     if p_item_type <> 'drink' then perform st_err('ST400', 'Requests to the bar are drinks'); end if;
     sec := null; seat_ := null;
+  elsif p_target = 'busser' then
+    -- runner or host: a table needs bussing (a specific table is required)
+    if a.role not in ('runner','host','manager') then perform st_err('ST403', 'Only runners and the host ask for a table to be bussed'); end if;
+    if p_item_type <> 'bus' then perform st_err('ST400', 'Unknown item type'); end if;
+    if sec is null or length(sec) > 40 then perform st_err('ST400', 'Pick a section'); end if;
+    if seat_ is null and exists (select 1 from st_restaurants x, jsonb_array_elements(x.floor->'sections') s0
+        where x.id = a.rid and s0->>'id' = sec and jsonb_array_length(coalesce(s0->'seat_list', '[]')) > 0) then
+      perform st_err('ST400', 'Pick the table');
+    end if;
+    if length(seat_) > 20 then perform st_err('ST400', 'Seat name is too long'); end if;
+    txt := 'Bus table'; p_side := null;
   elsif p_target in ('host', 'runner') then
     if p_target = 'host' and a.role not in ('runner','manager') then perform st_err('ST403', 'Only runners send requests to the host'); end if;
     if p_target = 'runner' and a.role <> 'runner' then perform st_err('ST403', 'Only runners log requests they handle themselves'); end if;
@@ -570,7 +582,7 @@ begin
   else
     perform st_err('ST400', 'Unknown destination');
   end if;
-  if p_target <> 'run' and (coalesce(trim(p_side), '') = '' or length(p_side) > 40) then perform st_err('ST400', 'Pick a side'); end if;
+  if p_target not in ('run', 'busser') and (coalesce(trim(p_side), '') = '' or length(p_side) > 40) then perform st_err('ST400', 'Pick a side'); end if;
   if length(p_side) > 40 then perform st_err('ST400', 'Side name is too long'); end if;
   if txt = '' then perform st_err('ST400', 'Item text is empty'); end if;
   if coalesce(p_quantity, 1) not between 1 and 99 then perform st_err('ST400', 'Quantity must be 1–99'); end if;
@@ -1945,7 +1957,7 @@ alter table st_push_keys enable row level security;
 -- "2 × Ice", "Large side plates x4, Salt x2", "Check" (as the screens show it)
 create or replace function st_push_label(r st_requests) returns text
 language sql stable set search_path = public as $$
-  select case when coalesce(r.quantity, 1) > 1 or (r.target_role = 'busser' and r.item_text !~ '\d')
+  select case when r.item_type = 'bus' then '' when coalesce(r.quantity, 1) > 1 or (r.target_role = 'busser' and r.item_text !~ '\d')
               then coalesce(r.quantity, 1) || ' × ' else '' end || r.item_text;
 $$;
 -- "T7", "outdoor", "window side"
@@ -1982,8 +1994,8 @@ begin
            n.target_role || ':' || coalesce(case when n.target_role = 'busser' then max(n.side) end, '') as grp,
            case n.target_role when 'run' then 'Host needs'
                               when 'host' then 'Runner needs a server'
-                              else 'Bar needs' || coalesce(' · ' || lower((select x.floor->'sides'->max(n.side)->>'label' from st_restaurants x where x.id = n.restaurant_id)), '') end as title,
-           string_agg(st_push_label(n) || case when n.target_role = 'host' then coalesce(' · ' || st_push_where(n), '') else '' end, ', ' order by n.id) as body,
+                              when 'busser' then case when max(n.side) is null then 'Table needs bussing' else 'Bar needs' || coalesce(' · ' || lower((select x.floor->'sides'->max(n.side)->>'label' from st_restaurants x where x.id = n.restaurant_id)), '') end end as title,
+           string_agg(st_push_label(n) || case when n.target_role = 'host' or n.item_type = 'bus' then coalesce(' · ' || st_push_where(n), '') else '' end, ', ' order by n.id) as body,
            case n.target_role when 'run' then 'runner.html' when 'host' then 'host.html' else 'busser.html' end as url,
            'req-' || min(n.id) as tag
     from new_rows n

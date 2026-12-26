@@ -523,7 +523,7 @@
     const el = document.createElement('div'); el.className = 'overlay'; el.id = 'edit-req';
     el.innerHTML = `<form class="overlay-box edit-form" autocomplete="off">
       <h2>Edit Request</h2>
-      <p class="note">${esc(ServTek.FLOW_LABEL[r.target_role] || '')}${r.created_by_name ? ` · from ${esc(r.created_by_name)}` : ''}. the change shows on every screen, marked edited.</p>
+      <p class="note">${esc(ServTek.flowLabel(r))}${r.created_by_name ? ` · from ${esc(r.created_by_name)}` : ''}. the change shows on every screen, marked edited.</p>
       <label>item<input name="item" maxlength="200" required value="${esc(r.item_text)}"></label>
       <label>how many<input name="qty" type="number" inputmode="numeric" min="1" max="99" required value="${r.quantity || 1}"></label>
       ${where ? `<label>section<select name="sec">${secOpts}</select></label>
@@ -938,13 +938,14 @@
   };
   ServTek.itemLabel = r => {
     const q = r.quantity || 1;
+    if (r.item_type === 'bus') return r.item_text;
     const count = q > 1 || (r.target_role === 'busser' && !/\d/.test(r.item_text || ''));
     return (count ? `${q} × ` : '') + r.item_text;
   };
   // Where it is for: section + seat for runner requests, the bar side otherwise.
   ServTek.where = r => {
     if (r.target_role === 'run' && !r.section) return 'to host stand';
-    if (r.target_role === 'host' || r.target_role === 'runner' || r.target_role === 'run') {
+    if (r.target_role === 'host' || r.target_role === 'runner' || r.target_role === 'run' || r.item_type === 'bus') {
       const sec = r.section_label || r.section || '';
       if (!r.seat) return sec;
       return /^\d+$/.test(r.seat) ? `${sec} ${r.seat}` : `${sec} · ${r.seat}`;
@@ -954,6 +955,7 @@
   };
   ServTek.FLOW_LABEL = { bartender: 'busser → bar', host: 'runner → host', busser: 'bar → busser', runner: 'runner handled', run: 'host → runner' };
   // Which dashboard a request is waiting on (nudges flash there).
+  ServTek.flowLabel = r => r.item_type === 'bus' ? 'bus a table' : (ServTek.FLOW_LABEL[r.target_role] || '');
   ServTek.TARGET_SCREEN = { bartender: 'bartender', host: 'host', busser: 'busser', runner: 'runner', run: 'runner' };
 
   // One request row with a live timer. opts.done / opts.dispatch add those buttons.
@@ -963,7 +965,7 @@
     const lateOk = !((r.target_role === 'host' || r.target_role === 'run') && r.dispatched_at);
     const late = lateOk && ServTek.ageMs(r.created_at) > (ServTek.overdueMinutes || 3) * 60000;
     const dis = connected && !pending ? '' : 'disabled';
-    const parts = [flow && `<span class="flow">${ServTek.esc(ServTek.FLOW_LABEL[r.target_role] || '')}</span>`,
+    const parts = [flow && `<span class="flow">${ServTek.esc(ServTek.flowLabel(r))}</span>`,
       ServTek.where(r) && `<span class="where">${ServTek.esc(ServTek.where(r))}</span>`,
       r.covering && `<span class="tag cover">other side</span>`,
       r.created_by_name && `<span>from ${ServTek.esc(r.created_by_name)}</span>`,

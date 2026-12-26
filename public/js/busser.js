@@ -23,7 +23,11 @@
   }
   function renderLists() {
     if (!snap) return;
-    const sup = snap.requests.filter(r => r.target_role === 'busser');
+    const bus = snap.requests.filter(r => r.target_role === 'busser' && r.item_type === 'bus');
+    $('bus-list').innerHTML = bus.map(r => ServTek.rowHtml(r, { connected })).join('');
+    $('bus-empty').classList.toggle('hidden', bus.length > 0);
+    $('bus-count').textContent = bus.length ? `· ${bus.length}` : '';
+    const sup = snap.requests.filter(r => r.target_role === 'busser' && r.item_type !== 'bus');
     const mine = snap.requests.filter(r => r.target_role === 'bartender' && r.created_by === ServTek.me.id);
     $('supplies').innerHTML = sup.map(r => ServTek.rowHtml(r, { connected })).join('');
     $('supplies-empty').classList.toggle('hidden', sup.length > 0);
