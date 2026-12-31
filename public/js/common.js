@@ -1001,6 +1001,30 @@
         ${del ? `<button type="button" class="act-delete" data-delete="${r.id}" ${dis} aria-label="delete">delete</button>` : ''}
       </div></li>`;
   };
+  // Lists redraw from every live update (every few seconds). Redrawing identical buttons swaps them out from under a
+  // finger and the tap is lost, so these lists only redraw when something in them changed. The running timers are
+  // left out of the comparison: they tick in place (below) without replacing anything.
+  (function () {
+    const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    if (!desc || !desc.set) return;
+    const key = v => String(v).replace(/<div class="time">[^<]*<\/div>/g, '');
+    const stable = el => {
+      if (!el || el.__stable) return; el.__stable = true;
+      let k = null, first = null;
+      Object.defineProperty(el, 'innerHTML', {
+        configurable: true,
+        get() { return desc.get.call(el); },
+        set(v) {
+          const nk = key(v);
+          if (nk === k && el.firstChild === first) return;   // nothing changed: keep the buttons that are there
+          desc.set.call(el, v); k = nk; first = el.firstChild;
+        },
+      });
+    };
+    const LISTS = '#queue, #runs, #mine, #bus-list, #supplies, #sent, #sections, #seats, #h-sections, #h-seats, #sides, #supply-grid, #escalated, #open, #presence';
+    const apply = () => document.querySelectorAll(LISTS).forEach(stable);
+    apply(); document.addEventListener('DOMContentLoaded', apply);
+  })();
   // Every row on every screen: tick the timer each second and turn red once overdue.
   setInterval(() => {
     document.querySelectorAll('li.req[data-created]').forEach(li => {
